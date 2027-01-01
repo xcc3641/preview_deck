@@ -61,6 +61,9 @@ class Daemon {
   String? _liveOwner;
   var _collage = '';
   ({int done, int of})? _progress;
+
+  /// Why the app does not run, or not the way the code is now.
+  String? _stuck;
   Completer<void>? _booting;
 
   final _clock = Stopwatch()..start();
@@ -271,6 +274,11 @@ class Daemon {
       case 'POST /api/stop':
         _jobs.drop(For.rest);
         return _json(res, null);
+      case 'POST /api/up':
+        _lastPerson = _clock.elapsed;
+        // What goes wrong is told to every page, see [_blame].
+        unawaited(_up(_note, quiet: true).catchError((Object e) => _note('$e')));
+        return _json(res, null);
     }
     res.statusCode = 404;
     return res.close();
@@ -317,6 +325,23 @@ class Daemon {
     _tell({'state': _app.state.name});
   }
 
+  /// Runs [job], and keeps what stopped it on the page until something works again.
+  Future<T> _blame<T>(Future<T> Function() job) async {
+    try {
+      final done = await job();
+      _setStuck(null);
+      return done;
+    } on DeckError catch (e) {
+      if (!_quitting) _setStuck(e.message);
+      rethrow;
+    }
+  }
+
+  void _setStuck(String? why) {
+    if (why == _stuck) return;
+    _tell({'trouble': _stuck = why});
+  }
+
   Map<String, Object?> _state() {
     try {
       project = ProjectConfig.load(root);
@@ -326,7 +351,9 @@ class Daemon {
     final mine = {for (final c in _usual()) c.key};
     return {
       'name': project.name,
+      'build': build,
       'app': _app.state.name,
+      'trouble': _stuck,
       'appUrl': _app.url,
       'pages': _pages,
       'devices': [for (final d in project.devices) d.toJson()],
@@ -359,7 +386,7 @@ class Daemon {
       _tell({'live': who});
     }
     try {
-      await _app.start();
+      if (_app.state != AppState.ready) await _blame(_app.start);
     } on DeckError catch (e) {
       return _json(res, {'failed': e.message});
     }
@@ -439,8 +466,12 @@ class Daemon {
 
   Future<void> _up(void Function(String) say, {bool quiet = false}) async {
     final was = _app.state, t = Stopwatch()..start();
-    await _app.start();
-    if (_pages.isEmpty || was != AppState.ready) await _agent(_readPages);
+    if (_pages.isEmpty || was != AppState.ready) {
+      await _blame(() async {
+        await _app.start();
+        await _agent(_readPages);
+      });
+    }
     if (quiet) return;
     say(was == AppState.ready ? 'Already running.' : 'Compiled and running (${t.elapsed.inSeconds} s).');
     say(_status());
@@ -752,7 +783,10 @@ class Daemon {
     final full = edited || a.on.contains('full');
     final tab = _tab, before = _seen;
     final why = await _app.reload(full: full);
-    if (why != null) throw DeckError('Not reloaded, the old code is still showing.\n$why');
+    if (why != null) {
+      await _blame(() => throw DeckError('Not reloaded, the old code is still showing.\n$why'));
+    }
+    _setStuck(null);
     _tell({'redraw': true});
     if (full) {
       await _closeTab();

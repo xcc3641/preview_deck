@@ -47,8 +47,8 @@ void main() {
     expect(wrong(cut), 'Broken in the middle, off screen: "Wasserzeichen", table.dart:12');
     expect(mark(cut), 'cut word');
     const over = {'px': 3.0, 'side': 'right', 'at': 'bar.dart:4'};
-    expect(wrong(over), 'Does not fit: 3.0 px too much at the right, bar.dart:4');
-    expect(mark(over), '3.0 px');
+    expect(wrong(over), 'Does not fit: 3 px too much at the right, bar.dart:4');
+    expect(mark(over), '3 px');
   });
 
   test('difference tells changes only', () {

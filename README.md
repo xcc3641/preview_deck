@@ -126,7 +126,7 @@ Tapped [Timer starten]. + Dein Tee ist fertig
 $ pdeck sheet shop --lang all
 4 pictures in 5 s, all in one: …/sheet.png
 Looked at iphone; en, de, fr, ja; text 1. Does not fit:
-  shop on iphone, de, text 1: Does not fit: 9.7 px too much at the right, main.dart:191
+  shop on iphone, de, text 1: Does not fit: 10 px too much at the right, main.dart:191
 ```
 
 `[button]`, `<field: value>`, `{slider: value}`, the rest is text. Tapping a button

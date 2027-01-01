@@ -136,6 +136,8 @@ class _Bridge {
   Future<void> run() async {
     // A desktop browser would get desktop spacing, unlike the pictures and a phone.
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    // Nobody needs to be told that this is a debug build, least of all in pictures.
+    WidgetsApp.debugAllowBannerOverride = false;
     _hookErrors();
     if (_inFrame) _tellParent({'did': 'main'});
     PaintingBinding.instance.systemFonts.addListener(() => _fontChanges++);

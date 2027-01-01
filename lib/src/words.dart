@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'config.dart';
 
 /// One thing on screen, as the app reported it.
@@ -76,14 +78,17 @@ String describe(List<Item> items) {
 String wrong(Map<Object?, Object?> o) => switch (o['kind']) {
   'split' => 'Broken in the middle${o['out'] == true ? ', off screen' : ''}: "${o['text']}", ${o['at']}',
   'under' => 'Under a button: "${_short('${o['text']}')}", ${o['at']}',
-  _ => 'Does not fit: ${o['px']} px too much at the ${o['side']}, ${o['at']}',
+  _ => 'Does not fit: ${_px(o)} too much at the ${o['side']}, ${o['at']}',
 };
+
+/// Whole pixels: a fraction of one is never what matters.
+String _px(Map<Object?, Object?> o) => '${math.max(1, (o['px']! as num).round())} px';
 
 /// The same in two words, for below a picture.
 String mark(Map<Object?, Object?> o) => switch (o['kind']) {
   'split' => 'cut word',
   'under' => 'covered',
-  _ => '${o['px']} px',
+  _ => _px(o),
 };
 
 /// What an action did to the screen.
