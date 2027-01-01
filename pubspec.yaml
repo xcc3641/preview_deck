@@ -2,7 +2,7 @@ name: preview_deck
 description: >-
   See every page of a Flutter app at once, in every language, without a
   simulator. Coding agents use the same pages by button name with `pdeck`.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/xcc3641/preview_deck
 issue_tracker: https://github.com/xcc3641/preview_deck/issues
 topics: [preview, ui, devtools, web]

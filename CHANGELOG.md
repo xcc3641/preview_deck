@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.0
 
 - The page is redrawn: one bar, larger and steadier pictures, light and dark.
 - Click a picture to see it large, then use it. Back, reload and links keep the place.
