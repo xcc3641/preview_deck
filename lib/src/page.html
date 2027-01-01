@@ -117,10 +117,10 @@ main>#chip,#scr>#chip{left:50%;bottom:auto;top:calc(50% - 16px)}
 #foot{flex:none;align-self:center;height:64px;max-width:calc(100% - 32px);display:flex;align-items:center;gap:12px}
 #foot div{flex:1;min-width:0;display:flex;flex-direction:column}
 #foot p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
-#foot p.hot{display:flex;align-items:center;font-size:12px;line-height:16px}
-#foot p.hot .dot{margin-right:6px}
-#foot p.hot span{overflow:hidden;text-overflow:ellipsis}
-#foot p.hot small{flex:none}
+#foot p.hot{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:12px;line-height:16px}
+#foot p.hot .dot{margin-right:-2px}
+#foot p.hot span{max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis}
+#foot p.hot small{margin:0}
 #foot p small{margin-left:8px}
 .seg{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--well)}
 .seg .btn{height:28px;padding:0 10px}
@@ -191,7 +191,7 @@ kbd{font:inherit;font-size:12px;line-height:18px;min-width:20px;text-align:cente
 const zh=navigator.language.startsWith('zh');if(zh)document.documentElement.lang='zh-CN';
 const T=zh?{
   all:'总览',langs:'语言',one:'使用',issues:'有问题',places:n=>`${n} 处`,changed:'改过',normal:'标准字号',big:'大字',up:'竖着',side:'横着',closed:'合上',half:'半折',open:'展开',
-  split:'断词',under:'被压住',over:'放不下',long:{split:t=>`一个词被拆成两行：${t}`,under:t=>`被按钮压住：${t}`,right:n=>`右边放不下，超出 ${n}`,bottom:n=>`下面放不下，超出 ${n}`},out:'（屏外）',
+  split:'断词',under:'被压住',over:'放不下',long:{split:t=>`断词：${t}`,under:t=>`被按钮压住：${t}`,right:n=>`右边超出 ${n}`,bottom:n=>`下面超出 ${n}`},out:'（屏外）',
   back:'返回',now:'现在',before:'改前',use:'使用',none:'还没有图',take:'出图',failed:'没拍成',again:'再拍一次',
   old:'代码改过，图是旧的',retake:'重出',shooting:(a,b)=>`已出图 ${a} / ${b}`,taking:'出图中',stop:'停',seen:(a,b)=>`查过 ${a} / ${b} 张`,rest:'查完其余',
   reshoot:n=>n>1?`重出这 ${n} 张`:'重出这张',others:n=>`出齐其余 ${n} 张`,about:m=>m<1?'不到 1 分钟':`约 ${m} 分钟`,taken:t=>`图拍于 ${t}`,
@@ -203,7 +203,7 @@ const T=zh?{
   help:[['1  2  3','总览、语言、使用'],['←  →','上一张、下一张'],['↵','看大图，再按进去用'],['Esc','返回'],['N','下一处问题'],['L','下一种语言'],['Z','原大、适合窗口'],['?','这张表']]
 }:{
   all:'Overview',langs:'Languages',one:'Use',issues:'Issues',places:n=>`${n} places`,changed:'Changed',normal:'Normal text',big:'Large text',up:'Upright',side:'Sideways',closed:'closed',half:'half open',open:'open',
-  split:'cut word',under:'covered',over:'does not fit',long:{split:t=>`A word is cut in two: ${t}`,under:t=>`Covered by a button: ${t}`,right:n=>`${n} too wide`,bottom:n=>`${n} too tall`},out:' (off screen)',
+  split:'cut word',under:'covered',over:'does not fit',long:{split:t=>`Cut word: ${t}`,under:t=>`Under a button: ${t}`,right:n=>`${n} too wide`,bottom:n=>`${n} too tall`},out:' (off screen)',
   back:'Back',now:'Now',before:'Before',use:'Use',none:'No picture yet',take:'Take it',failed:'No picture',again:'Try again',
   old:'Code changed, pictures are older',retake:'Retake',shooting:(a,b)=>`${a} of ${b} pictures`,taking:'Taking the picture',stop:'Stop',seen:(a,b)=>`${a} of ${b} checked`,rest:'Check the rest',
   reshoot:n=>n>1?`Retake these ${n}`:'Retake this',others:n=>`Take the other ${n}`,about:m=>m<1?'under a minute':`about ${m} min`,taken:t=>`Taken ${t}`,
