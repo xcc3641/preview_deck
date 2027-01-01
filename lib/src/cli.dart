@@ -62,6 +62,9 @@ Future<int> runCli(List<String> argv, {required String build, required String pa
         stdout.writeln('Not running.');
         return 0;
       }
+      if (const {'see', 'tap', 'type', 'drag', 'scroll', 'shot'}.contains(command)) {
+        throw const DeckError('Nothing is open. `pdeck open <page>` first.');
+      }
       final stale = staleBridge(ProjectConfig.load(root), bridge);
       if (stale != null) stdout.writeln(stale);
       service = await _start(cache, root, build);

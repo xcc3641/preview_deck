@@ -216,14 +216,19 @@ text: [1] # [1, 1.5] adds large text
   final said = ['Wrote $configName.'];
   if (!depends) said.add(syncBridge(ProjectConfig.load(dir), original));
   if (File('$dir/$entry').existsSync()) return [...said, 'Next: `pdeck up`.'].join('\n');
-  final main = File('$dir/lib/main.dart');
+  final main = File('$dir/lib/main.dart'), code = main.existsSync() ? main.readAsStringSync() : '';
+  // The one that the app uses, so that its `MaterialPageRoute` and the like are there.
+  final widgets = RegExp(
+    r'''^import 'package:(?:flutter|\w+_ui)/(?:material|cupertino|material_ui|cupertino_ui)\.dart';''',
+    multiLine: true,
+  ).firstMatch(code)?[0];
   final app = main.existsSync()
       ? RegExp(r'runApp\(\s*((?:const\s+)?)([A-Z]\w*)\(\s*\)').firstMatch(main.readAsStringSync())
       : null;
   File('$dir/$entry')
     ..createSync(recursive: true)
     ..writeAsStringSync('''
-import 'package:flutter/widgets.dart';
+${widgets ?? "import 'package:flutter/widgets.dart';"}
 ${depends ? "// Only this entry uses it, so it stays a dev dependency.\n// ignore: depend_on_referenced_packages\nimport 'package:preview_deck/preview_deck.dart';" : "import 'web_preview/preview_deck.dart';"}
 
 import 'main.dart' as app;

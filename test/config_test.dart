@@ -129,6 +129,13 @@ void main() {
     final entry = File('${dir.path}/lib/main_preview.dart');
     expect(initApp(dir.path, ''), endsWith('Next: `pdeck up`.'));
     expect(entry.readAsStringSync(), contains('app: () => const app.Shop(),'));
+    expect(entry.readAsStringSync(), startsWith("import 'package:flutter/widgets.dart';"));
+    entry.deleteSync();
+    File('${dir.path}/preview_deck.yaml').deleteSync();
+    main.writeAsStringSync("import 'package:material_ui/material_ui.dart';\nvoid main() => runApp(Shop());");
+    initApp(dir.path, '');
+    expect(entry.readAsStringSync(), startsWith("import 'package:material_ui/material_ui.dart';"));
+    expect(entry.readAsStringSync(), contains('app: () => app.Shop(),'));
     entry.deleteSync();
     File('${dir.path}/preview_deck.yaml').deleteSync();
     main.writeAsStringSync('void main() => runApp(Shop(api: api));');

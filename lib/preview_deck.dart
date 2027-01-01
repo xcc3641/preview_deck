@@ -206,10 +206,17 @@ class _Bridge {
     }
     if (ctx == null || !ctx.mounted) return 'the app did not start: ${_errors.firstOrNull ?? 'no navigator'}';
     final at = ctx;
-    final opened = Future.sync(() => page.open(at));
+    Object? broke;
+    final opened = Future.sync(() => page.open(at)).then<void>(
+      (_) {},
+      onError: (Object e, StackTrace s) {
+        broke = e;
+        _error(e, s);
+      },
+    );
     page.wait ? await opened.timeout(const Duration(seconds: 30)) : unawaited(opened);
     await _settle();
-    return '';
+    return broke == null ? '' : '$broke';
   }
 
   BuildContext? _navigator() {
@@ -672,6 +679,7 @@ class _Bridge {
       change: ((String p) => reply(_change(_decode(p)))).toJS,
       settle: (() => reply(_settle())).toJS,
       redraw: (() => reply(_redraw())).toJS,
+      unfocus: (() => reply(_unfocus())).toJS,
       items: (() => reply(_items())).toJS,
       point: ((int id) => reply(_point(id))).toJS,
       over: (() => json(_over())).toJS,
@@ -686,6 +694,19 @@ class _Bridge {
   Future<void> _redraw() async {
     await _binding.reassembleApplication();
     await _settle(1200);
+  }
+
+  Future<void> _unfocus() async {
+    if (!_typing) return;
+    FocusManager.instance.primaryFocus!.unfocus();
+    await _settle();
+  }
+
+  /// Whether a text field has the keyboard. Its focus belongs to a widget inside it.
+  bool get _typing {
+    final at = FocusManager.instance.primaryFocus?.context;
+    return at != null &&
+        (at.widget is EditableText || at.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
   static Map<String, Object?> _decode(String s) => (jsonDecode(s) as Map).cast();
@@ -721,8 +742,7 @@ class _Bridge {
     );
     // Keys go to whoever has focus, and that is this frame after a click.
     HardwareKeyboard.instance.addHandler((e) {
-      final typing = FocusManager.instance.primaryFocus?.context?.widget is EditableText;
-      if (e is KeyDownEvent && !typing) say({'key': e.logicalKey.keyLabel});
+      if (e is KeyDownEvent && !_typing) say({'key': e.logicalKey.keyLabel});
       return false;
     });
     var last = '';
@@ -767,6 +787,7 @@ extension type _Exports._(JSObject _) implements JSObject {
     JSFunction change,
     JSFunction settle,
     JSFunction redraw,
+    JSFunction unfocus,
     JSFunction items,
     JSFunction point,
     JSFunction over,

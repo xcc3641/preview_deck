@@ -39,7 +39,7 @@ leaves a `TODO` in `lib/main_preview.dart`.
 ## Three minutes
 
 **1. Add a page.** `pdeck init` wrote `lib/main_preview.dart` with your start
-page in it. Give every other page a line:
+page in it. Import your other pages there and give each a line:
 
 ```dart
 pages: [
@@ -50,10 +50,19 @@ pages: [
 ],
 ```
 
-With a router, go there instead: `(context) => context.go('/settings')`.
+With a router, go there instead, and let every page start from the first route:
 
-**2. Show it.** `pdeck reload` takes over changed code, after every edit, and
-keeps the page that is open.
+```dart
+prepare: () async => router.go('/'),
+pages: [
+  DeckPage('home', 'Home', (context) {}),
+  DeckPage('settings', 'Settings', (context) => context.go('/settings')),
+],
+```
+
+**2. Show it.** Run `pdeck reload` after every edit. It keeps the page that is
+open and what you did there. After a change to `lib/main_preview.dart` it starts
+the app over.
 
 **3. Use it.** Click through the app under *Use*, or from the terminal:
 
@@ -61,6 +70,8 @@ keeps the page that is open.
 pdeck open settings
 pdeck tap "Sound"        # part of a name is enough
 ```
+
+The terminal has a page of its own; it does not see what you click in the browser.
 
 **4. See everything.** *Overview* on the page, or `pdeck sheet` for one picture
 file and a list of what does not fit.
@@ -78,7 +89,8 @@ PreviewDeck(
   ...
 ```
 
-Then `pdeck down` and `pdeck up`, as the configuration is read at the start.
+Then `pdeck reload`. Only `entry`, `port` and `flutter_args` need `pdeck down` and
+`pdeck up`.
 
 The [example](example) is a small app with six pages and four languages, set up
 this way.
@@ -134,9 +146,9 @@ accessibility name are listed by where they are written, such as
 | `pdeck drag "<name>" <dx> [<dy>]` | |
 | `pdeck scroll <dy>` | `400` goes down the page |
 | `pdeck lang [de]` | the open page in another language, state kept |
-| `pdeck reload [--full]` | show changed code; `--full` starts the app over |
+| `pdeck reload [--full]` | show changed code; `--full` starts the app over, for new pages that are not listed in the entry itself |
 | `pdeck shot [file.png]` | picture of the open page |
-| `pdeck sheet [page ...]` | pictures of all pages. `--lang all` and `--device all` compare; exits with 1 when a picture could not be taken |
+| `pdeck sheet [page ...]` | pictures of all pages. `--lang all` and `--device all` compare. Also lists errors; exits with 1 when a picture could not be taken |
 | `pdeck status`, `pdeck down` | |
 | `pdeck check` | see [Keep it out of releases](#keep-it-out-of-releases) |
 

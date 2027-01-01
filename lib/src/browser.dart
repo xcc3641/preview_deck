@@ -226,6 +226,14 @@ class BrowserTab {
     await _touch('touchEnd');
   }
 
+  /// Whether what is typed goes to the field at this point. With [take] the field
+  /// gets the keyboard if it had not. Null when there is no field of the browser's own.
+  Future<bool?> hasKeyboard(double x, double y, {bool take = false}) async =>
+      await eval('''(()=>{const f=[...document.querySelectorAll('flt-semantics input,flt-semantics textarea')]
+.find(e=>{const r=e.getBoundingClientRect();return r.left<=$x&&$x<=r.right&&r.top<=$y&&$y<=r.bottom});
+if(!f)return null;const had=document.activeElement===f;if(!had&&$take)f.focus();return had})()''')
+          as bool?;
+
   /// Replaces what the focused field holds.
   Future<void> type(String text) async {
     await send('Input.dispatchKeyEvent', {

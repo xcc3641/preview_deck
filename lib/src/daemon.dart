@@ -44,6 +44,10 @@ class Daemon {
   Future<Browser>? _launching;
   List<Map<String, Object?>> _pages = const [];
   List<String> _states = const [];
+  var _speaks = true;
+
+  /// The entry as it was when the app last ran it.
+  DateTime? _entryRead;
 
   // The agent's own page. The person's page lives in the person's browser.
   BrowserTab? _tab;
@@ -432,40 +436,53 @@ class Daemon {
     final was = _app.state, t = Stopwatch()..start();
     await _app.start();
     if (_pages.isEmpty || was != AppState.ready) {
-      // Compiling is not enough: make sure a page really comes up.
-      await _agent(() async {
-        final tab = await _load(
-          _browserPage({
-            'page': _pages.firstOrNull?['id'] ?? '',
-            'lang': project.langs.first,
-            'text': 1,
-            'pad': [0, 0, 0, 0],
-            'set': {},
-          }),
-          402,
-          874,
-          anyPage: true,
-        );
-        try {
-          final info = jsonDecode('${await tab.eval('pdeck.info()')}') as Map;
-          _pages = [for (final p in info['pages'] as List) (p as Map).cast()];
-          _states = (info['states'] as List).cast();
-          if (project.langs.length > 1 && info['speaks'] == false) {
-            throw DeckError(
-              '$configName has ${project.langs.length} languages, but ${project.entry} gives PreviewDeck no setLang to switch them.',
-            );
-          }
-          File('$cache/pages.json').writeAsStringSync(jsonEncode(info));
-        } finally {
-          await tab.close();
-        }
-      });
-      _changed();
+      await _agent(_readPages);
+    } else if (_entryTime() == _entryRead) {
+      _checkSpeaks();
     }
     if (quiet) return;
     say(was == AppState.ready ? 'Already running.' : 'Compiled and running (${t.elapsed.inSeconds} s).');
     say(_status());
   }
+
+  /// Compiling is not enough: makes sure a page really comes up, and asks the
+  /// app what it has.
+  Future<void> _readPages() async {
+    final read = _entryTime();
+    final tab = await _load(
+      _browserPage({
+        'page': _pages.firstOrNull?['id'] ?? '',
+        'lang': project.langs.first,
+        'text': 1,
+        'pad': [0, 0, 0, 0],
+        'set': {},
+      }),
+      402,
+      874,
+      anyPage: true,
+    );
+    try {
+      final info = jsonDecode('${await tab.eval('pdeck.info()')}') as Map;
+      _pages = [for (final p in info['pages'] as List) (p as Map).cast()];
+      _states = (info['states'] as List).cast();
+      _speaks = info['speaks'] != false;
+      File('$cache/pages.json').writeAsStringSync(jsonEncode(info));
+      _entryRead = read;
+    } finally {
+      await tab.close();
+    }
+    _checkSpeaks();
+    _changed();
+  }
+
+  void _checkSpeaks() {
+    if (_speaks || project.langs.length < 2) return;
+    throw DeckError(
+      '$configName lists ${project.langs.length} languages, but the app cannot switch: give `setLang` to PreviewDeck.',
+    );
+  }
+
+  DateTime _entryTime() => File('$root/${project.entry}').lastModifiedSync();
 
   List<Map<String, Object?>> _remembered() {
     final f = File('$cache/pages.json');
@@ -554,7 +571,7 @@ class Daemon {
       throw DeckError(
         _at == null
             ? 'Nothing is open yet. `pdeck open <page>` first.'
-            : 'The page was closed after 10 minutes without use. Open it again: ${_openLine(_at!)}',
+            : 'No page is open any more. Open it again: ${_openLine(_at!)}',
       );
     }
     switch (command) {
@@ -592,8 +609,16 @@ class Daemon {
         await _touch(tab, a, say, const {'field'}, field: field, (at, i) async {
           name = i.name;
           if (i.kind != 'field') throw DeckError('${show(i)} is not a text field.');
-          await tab.tap(at.x, at.y);
-          await _ask(tab, 'pdeck.settle()');
+          // Flutter takes the keyboard away from a field that is tapped again.
+          if (await tab.hasKeyboard(at.x, at.y) != true) {
+            await tab.tap(at.x, at.y);
+            await _ask(tab, 'pdeck.settle()');
+            if (await tab.hasKeyboard(at.x, at.y) == false) {
+              await tab.eval('pdeck.unfocus?.()');
+              await tab.hasKeyboard(at.x, at.y, take: true);
+              await _ask(tab, 'pdeck.settle()');
+            }
+          }
           await tab.type(text);
           return 'Typed into <${i.name}>.';
         });
@@ -680,7 +705,10 @@ class Daemon {
 
   void _checkPage(String id) {
     if (_pages.every((p) => p['id'] != id)) {
-      throw DeckError('No page "$id". Have: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}');
+      throw DeckError(
+        'No page "$id". Have: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}. '
+        'If it is new in the code, run `pdeck reload --full`.',
+      );
     }
   }
 
@@ -704,6 +732,7 @@ class Daemon {
     // A new page every time: no static variables left over, and hot reload loses its
     // connection when a page navigates in place.
     await _closeTab();
+    _at = null;
     final tab = _tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h);
     _at = c;
     await _look(tab);
@@ -714,20 +743,28 @@ class Daemon {
 
   Future<void> _reload(Args a, void Function(String) say) async {
     if (_app.state != AppState.ready) throw const DeckError('Not running. `pdeck up` first.');
-    final t = Stopwatch()..start(), full = a.on.contains('full');
+    // Hot reload does not run `main` again, so new pages would not show up.
+    final t = Stopwatch()..start(), edited = _entryRead != null && _entryTime() != _entryRead;
+    final full = edited || a.on.contains('full');
+    if (!full) _checkSpeaks();
     final tab = _tab, before = _seen;
     final why = await _app.reload(full: full);
     if (why != null) throw DeckError('Not reloaded, the old code is still showing.\n$why');
     _tell({'redraw': true});
-    if (full || tab == null) {
-      if (_at != null && tab != null) {
-        await _closeTab();
-        _tab = await _load(_browserPage(_at!.params), _at!.screen.w, _at!.screen.h);
+    if (full) {
+      await _closeTab();
+      await _readPages();
+      if (_at case final c? when tab != null && _pages.any((p) => p['id'] == c.page)) {
+        _tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h);
       }
-    } else {
+    } else if (tab != null) {
       await _ask(tab, 'pdeck.redraw()');
     }
-    say('Reloaded in ${t.elapsedMilliseconds} ms.${_tab == null ? ' No page is open.' : ''}');
+    say(
+      '${full ? 'Started over' : 'Reloaded'} in ${t.elapsedMilliseconds} ms'
+      '${edited ? ', as ${project.entry} changed' : ''}.${_tab == null ? ' No page is open.' : ''}',
+    );
+    if (edited) say('Pages: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}');
     if (_tab case final tab?) {
       if (before.isNotEmpty) say(difference(before, await _look(tab)));
       (await _trouble(tab)).forEach(say);
@@ -766,6 +803,11 @@ class Daemon {
     for (final c in over) {
       for (final o in _shots.shots[c.key]!['over']! as List) {
         say('  ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}: ${wrong(o as Map)}');
+      }
+    }
+    for (final c in got) {
+      for (final e in _shots.shots[c.key]!['errors'] as List? ?? const []) {
+        say('Error on ${c.page}, ${c.screen.id}, ${c.lang}, text ${number(c.text)}: $e');
       }
     }
     return bad.isEmpty;
@@ -868,6 +910,7 @@ class Daemon {
     }
     if (said != '') throw DeckError('$said');
     final over = await _ask(page, 'pdeck.over()') as List;
+    final errors = await _ask(page, 'pdeck.errors()') as List;
     final image = await page.shot();
     final taken = t.elapsedMilliseconds;
     // Parts that move by themselves are remembered from earlier runs and
@@ -889,6 +932,7 @@ class Daemon {
     });
     _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
     _shots.shots[c.key]!['ms'] = t.elapsedMilliseconds;
+    if (errors.isNotEmpty) _shots.shots[c.key]!['errors'] = errors.take(3).toList();
     if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
     return page;
   }
