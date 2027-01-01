@@ -780,6 +780,9 @@ class Daemon {
       (rows[wide ? '${c.page} ${c.lang} ${number(c.text)}' : ''] ??= []).add(c);
     }
     final tall = rows.length == 1 && combos.length <= 8 ? 560 : 330;
+    // Only what differs between the pictures: a long label would widen its column.
+    final langs = combos.map((c) => c.lang).toSet().length > 1;
+    String label(Combo c) => [c.page, if (wide) c.screen.id, if (langs) c.lang].join(' · ');
     final html = StringBuffer(
       '<style>body{margin:24px;background:#f4f4f2;font:13px -apple-system,sans-serif;color:#26282c;width:max-content;max-width:${wide ? 'none' : '1700px'}}'
       'div{display:flex;flex-wrap:${wide ? 'nowrap' : 'wrap'};gap:20px;margin-bottom:22px}figure{margin:0;position:relative}'
@@ -793,7 +796,7 @@ class Daemon {
         if (s == null || _shots.failed(c.key)) {
           html.write(
             '<figure><p style="height:${tall}px;width:${tall * c.screen.w / c.screen.h}px">no picture</p>'
-            '<figcaption>${c.page} · ${c.screen.id} · ${c.lang}</figcaption></figure>',
+            '<figcaption>${label(c)}</figcaption></figure>',
           );
           continue;
         }
@@ -804,7 +807,7 @@ class Daemon {
           html.write('<i style="left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${h * k}px"></i>');
         }
         html.write(
-          '<figcaption>${c.page} · ${c.screen.id} · ${c.lang}${c.text == 1 ? '' : ' · ${number(c.text)}x'}'
+          '<figcaption>${label(c)}${c.text == 1 ? '' : ' · ${number(c.text)}x'}'
           '${over == null ? '' : ' <b>${number((over['px'] as num).toDouble())} px</b>'}</figcaption></figure>',
         );
       }
