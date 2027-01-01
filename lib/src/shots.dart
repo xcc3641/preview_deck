@@ -86,6 +86,11 @@ class ShotStore {
     };
   }
 
+  /// Keeps the old picture out of sight: it would pass for a new one.
+  void fail(Combo c) =>
+      shots[c.key] = {...?shots[c.key], ...c.toJson(), 'at': 0, 'failed': true}..remove('over');
+  bool failed(String key) => shots[key]?['failed'] == true;
+
   void _forget(String key) {
     final f = File(path(key, before: true));
     if (f.existsSync()) f.deleteSync();

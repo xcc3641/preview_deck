@@ -29,7 +29,7 @@ class Item {
   bool get behind => kind == 'behind';
 }
 
-const _long = 70;
+const _long = 100;
 String _short(String s) => s.length > _long ? '${s.substring(0, _long)}…' : s;
 
 /// `[button]` `<field: value>` `{slider: value}`, plain text as is.
@@ -68,7 +68,7 @@ String describe(List<Item> items) {
     }
   }
   flush();
-  if (outside.isNotEmpty) lines.add('scroll to: ${outside.join(' ')}');
+  if (outside.isNotEmpty) lines.add('Off screen, tap scrolls there: ${outside.join(' ')}');
   return lines.join('\n');
 }
 

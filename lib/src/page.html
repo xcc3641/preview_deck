@@ -106,10 +106,10 @@ nav b{color:var(--hot);font-weight:600}
 </main>
 <script>
 const zh=navigator.language.startsWith('zh');if(zh)document.documentElement.lang='zh-CN';
-const T=zh?{all:'总览',one:'交互',every:'全部',over:'放不下',changed:'改过',devices:'所有设备',normal:'标准',big:'大字',up:'竖',side:'横',closed:'合上',half:'半折',open:'展开',
+const T=zh?{failed:'没拍成',all:'总览',one:'交互',every:'全部',over:'放不下',changed:'改过',devices:'所有设备',normal:'标准',big:'大字',up:'竖',side:'横',closed:'合上',half:'半折',open:'展开',
   shoot:'重新出图',first:'出图',none:'还没有图',old:'代码改过，图是旧的',taken:t=>`${t} 的图`,shooting:(a,b)=>`出图中 ${a} / ${b}`,before:'按住看改前',copy:'复制给 agent',copied:'已复制：',
   off:'歇了，省电脑',go:'继续',queued:'在排队等编译',compiling:'正在编译，约 20 秒',starting:'正在打开',elsewhere:'在另一个窗口里开着',here:'在这里用',lost:'服务停了。在 App 目录里跑 pdeck up，再刷新这一页',zoom:'原大 / 适合窗口'}
-:{all:'Overview',one:'Use',every:'All',over:'Does not fit',changed:'Changed',devices:'All devices',normal:'Normal',big:'Large text',up:'Upright',side:'Sideways',closed:'Closed',half:'Half',open:'Open',
+:{failed:'No picture',all:'Overview',one:'Use',every:'All',over:'Does not fit',changed:'Changed',devices:'All devices',normal:'Normal',big:'Large text',up:'Upright',side:'Sideways',closed:'Closed',half:'Half',open:'Open',
   shoot:'Take again',first:'Take pictures',none:'No pictures yet',old:'Code changed since these were taken',taken:t=>`Taken ${t}`,shooting:(a,b)=>`Taking ${a} / ${b}`,before:'Hold for before',copy:'Copy for agent',copied:'Copied: ',
   off:'Resting to save memory',go:'Continue',queued:'Waiting for another build',compiling:'Compiling, about 20 s',starting:'Opening',elsewhere:'Open in another window',here:'Use it here',lost:'The service stopped. Run pdeck up in the app folder, then reload this page',zoom:'Actual size / fit'};
 const LANG={zh:'中',de:'德',en:'英',ja:'日',ko:'韩',fr:'法',es:'西'};
@@ -158,13 +158,13 @@ function draw(){
   $('mode').children[0].textContent=T.all;$('mode').children[1].textContent=T.one;
   $('mode').onclick=e=>e.target.dataset.v&&set({m:e.target.dataset.v});press($('mode'),v.m);
   $('devs').hidden=groups.length<2;$('devs').style.visibility=mix?'hidden':'';
-  $('devs').replaceChildren(...groups.map(g=>{const l=S.devices.filter(x=>x.group===g),x=l.at(-1),b=el('button'),i=el('i',l.length>1?'fold':''),k=Math.min(.036,26/x.screen.h);
+  $('devs').replaceChildren(...groups.map(g=>{const l=S.devices.filter(x=>x.group===g),x=l.at(-1),b=el('button'),i=el('i',l.length>1?'fold':''),k=Math.min(.031,31/x.screen.h);
     i.style.cssText=`width:${x.screen.w*k}px;height:${x.screen.h*k}px`;b.append(i,groupName(g));b.dataset.v=g;b.onclick=()=>set({d:x.id,r:''});return b}));press($('devs'),d.group);
   seg('pose',S.devices.filter(x=>x.group===d.group).map(x=>[x.id,poseName(x)]),d.id,k=>set({d:k}),mix);
   const wide=d.screen.w>d.screen.h;
   seg('turn',d.turned?[[wide?'1':'',T.up],[wide?'':'1',T.side]]:[],v.r,k=>set({r:k}),mix);
   seg('text',S.texts.map(t=>[String(t),textName(t)]),v.t,k=>set({t:k}),mix);
-  seg('lang',S.langs.map(l=>[l,lang(l)]),v.l,k=>set({l:k}),mix&&v.f==='over');
+  seg('lang',S.langs.map(l=>[l,lang(l)]),v.l,k=>set({l:k}),mix);
   $('all').hidden=v.m!=='all';$('one').hidden=v.m!=='one';
   v.m==='all'?drawAll(s):drawOne(d,s);
 }
@@ -172,31 +172,39 @@ function boxOf(o,g){
   const b=el('i','box'),[x,y,w,h]=o.rect;
   b.style.cssText=`left:${x/g.w*100}%;top:${y/g.h*100}%;width:${w/g.w*100}%;height:${h/g.h*100}%`;return b;
 }
+// What a bar covers is only circled when there is nothing else.
+const boxes=(l,g)=>{const s=l.filter(o=>!o.covered);return(s.length?s:l.slice(0,1)).map(o=>boxOf(o,g))};
 const findDev=id=>{for(const d of S.devices){if(d.crease)continue;if(d.screen.id===id)return{d,r:''};if(d.turned?.id===id)return{d,r:'1'}}};
 const title=p=>S.pages.find(x=>x.id===p)?.title||p;
 function drawAll(s){
+  const d0=dev();
   const all=Object.entries(S.shots).map(([k,x])=>({k,...x,...findDev(x.screen)})).filter(x=>x.d&&S.pages.some(p=>p.id===x.page));
-  const bad=all.filter(x=>x.over).sort((a,b)=>b.over[0].px-a.over[0].px),fresh=all.filter(x=>x.before&&x.lang===v.l);
+  const worst=l=>Math.max(...l.map(x=>x.over?.[0].px||0)),perPage=f=>S.pages.map(p=>all.filter(x=>x.page===p.id&&f(x))).filter(l=>l.length);
+  const badPages=perPage(x=>x.over).map(l=>l.sort((a,b)=>b.over[0].px-a.over[0].px)).sort((a,b)=>worst(b)-worst(a)),freshPages=perPage(x=>x.before);
+  const bad=badPages.flat(),fresh=freshPages.flat();
+  const at=Math.max(0,...all.map(x=>x.at)),oldest=Math.min(...all.map(x=>x.at)),stale=S.codeAt>oldest;
   if((v.f==='over'&&!bad.length)||(v.f==='new'&&!fresh.length))v.f='all';
-  const chip=(k,n,c,hot)=>{const b=el('button',hot&&c?'hot':'',n);b.append(el('b','',c));b.setAttribute('aria-pressed',v.f===k);b.disabled=!c;b.onclick=()=>set({f:k});return b};
-  const C=[chip('all',T.every,S.pages.length),chip('over',T.over,bad.length,1),chip('new',T.changed,fresh.length)];
+  // Old pictures cannot say that nothing changed.
+  const chip=(k,n,c,hot,unsure)=>{const b=el('button',hot&&c?'hot':'',n);if(c||!unsure)b.append(el('b','',c));b.setAttribute('aria-pressed',v.f===k);b.disabled=!c;b.onclick=()=>set({f:k});return b};
+  const C=[chip('all',T.every,S.pages.length),chip('over',T.over,badPages.length,1),chip('new',T.changed,freshPages.length,0,stale)];
   if(S.devices.length>1)C.splice(1,0,el('span','',T.devices));
-  const at=Math.max(0,...all.map(x=>x.at)),oldest=Math.min(...all.map(x=>x.at)),d=new Date(at);
+  const d=new Date(at);
   const stamp=(d.toDateString()===new Date().toDateString()?'':`${d.getMonth()+1}-${d.getDate()} `)+d.toTimeString().slice(0,5);
-  const w=el('span','when',S.progress?T.shooting(...S.progress):!at?T.none:S.codeAt>oldest?T.old:T.taken(stamp));C.push(w);
+  const w=el('span','when',S.progress?T.shooting(...S.progress):!at?T.none:stale?T.old:T.taken(stamp));C.push(w);
   if(!S.progress){const b=el('button','btn',at?T.shoot:T.first);b.onclick=()=>{S.progress=[0,'…'];draw();fetch('/api/sheet',{method:'POST'})};C.push(b)}
   $('chips').replaceChildren(...C);
   const G=$('grid'),W=$('all').clientWidth-64,H=$('all').clientHeight-92;
   const tile=(k,g,h,cap,sub,go,last)=>{
     const t=el('button','tile'+(last?' last':'')),x=S.shots[k],b=el('span','shot'+(x?'':' none')),c=el('span','cap');t.style.width=g.w/g.h*h+'px';b.style.height=h+'px';
-    if(x){const i=new Image();i.src=src(k);i.alt='';b.append(i);if(x.over)b.append(boxOf(x.over[0],g))}
+    if(x){const i=new Image();i.src=src(k);i.alt='';b.append(i);if(x.over)b.append(...boxes(x.over,g))}
     c.append(...cap);t.append(b,c);if(sub)t.append(el('span','at',sub));t.onclick=()=>set({m:'one',...go});return t};
-  const tag=x=>el('span','tag',px(x.over[0].px));
+  const tag=(x,...where)=>el('span','tag',[...where,px(x.over[0].px)].join(' '));
+  const where=x=>[...(S.devices.length>1?[devName(x.d)+(x.r?` ${x.d.screen.w>x.d.screen.h?T.up:T.side}`:'')]:[]),...(S.texts.length>1&&x.text!==1?[textName(x.text)]:[]),...(S.langs.length>1?[lang(x.lang)]:[])];
   if(v.f!=='all'){
     const L=v.f==='over'?bad:fresh,sizes=L.map(x=>scrOf(x.d,x.r)),sum=sizes.reduce((a,g)=>a+g.w/g.h,0),one=Math.min(520,H-60,(W-40*(L.length-1)-2)/sum),h=one>300?one:Math.max(260,Math.min(400,(H-26)/2-48));
     G.style.columnGap='40px';
     return G.replaceChildren(...L.map((x,i)=>tile(x.k,sizes[i],h,[el('span','',title(x.page)),...(v.f==='over'?[tag(x)]:[])],
-      [...(S.devices.length>1?[devName(x.d)+(x.r?` ${x.d.screen.w>x.d.screen.h?T.up:T.side}`:'')]:[]),...(S.texts.length>1&&x.text!==1?[textName(x.text)]:[]),...(S.langs.length>1?[lang(x.lang)]:[])].join(' · '),
+      where(x).join(' · '),
       {p:x.page,d:x.d.id,r:x.r,t:String(x.text),l:x.lang})));
   }
   // Pick the number of columns that fits every page on one screen.
@@ -206,7 +214,12 @@ function drawAll(s){
   G.style.columnGap=Math.max(28,Math.min(56,(W-best.c*h*s.w/s.h)/Math.max(1,best.c-1)))-.1+'px';
   G.replaceChildren(...S.pages.map(p=>{
     const k=keyOf(p.id),x=S.shots[k],cap=[el('span','',p.title)];
-    if(x?.over)cap.push(tag(x));else if(x?.before)cap.push(el('em','',T.changed));
+    // It fits here, but not everywhere: say where.
+    const off=!x?.over&&badPages.find(l=>l[0].page===p.id)?.[0];
+    if(S.failed.has(k))cap.push(el('em','',T.failed));
+    else if(x?.over)cap.push(tag(x));
+    else if(off)cap.push(tag(off,...where(off).filter(w=>w!==devName(d0)&&w!==lang(v.l))));
+    else if(x?.before)cap.push(el('em','',T.changed));
     return tile(k,s,h,cap,'',{p:p.id},v.last===p.id)}));
 }
 function drawOne(d,g){
@@ -225,7 +238,7 @@ function drawOne(d,g){
   if(x&&live.now!==v.p){const i=new Image();i.src=src(k);i.alt='';i.className='still';s.append(i)}
   if(x?.before){const i=new Image();i.src=src(k,true);i.alt='';i.className='old';s.append(i)}
   if(d.crease){const a=g.w>g.h?'90deg':'180deg',c=el('i','crease');c.style.background=`linear-gradient(${a},transparent 48%,rgba(0,0,0,.45) calc(50% - 1px),rgba(255,255,255,.34) calc(50% - 1px),rgba(255,255,255,.34) 50%,rgba(0,0,0,.45) 50%,transparent 52%)`;s.append(c)}
-  const over=live.now===v.p?live.over:x?.over;if(over?.length)s.append(boxOf(over[0],g));
+  const over=live.now===v.p?live.over:x?.over;if(over?.length)s.append(...boxes(over,g));
   if(live.note){const n=el('div','note',live.note.text);if(live.note.button){const b=el('button','btn',live.note.button);b.onclick=()=>{live.note=null;liveStart()};n.append(b)}s.append(n)}
   else if(live.now!==v.p)s.append(el('span','wait',S.app==='queued'?T.queued:S.app!=='ready'?T.compiling:T.starting));
   const f=$('foot');f.replaceChildren();
@@ -296,7 +309,8 @@ function sharp(){
 sharp();
 addEventListener('hashchange',()=>S&&set(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))));
 const awake=()=>{if(!document.hidden)fetch('/api/awake?mode='+v.m,{method:'POST'}).catch(()=>{})};setInterval(awake,60000);
-async function refresh(){S=await fetch('/api/state').then(r=>r.json());if(!S.pages.length)return;tidy();draw()}
+async function refresh(){S=await fetch('/api/state').then(r=>r.json());
+  S.failed=new Set(Object.keys(S.shots).filter(k=>S.shots[k].failed));S.failed.forEach(k=>delete S.shots[k]);if(!S.pages.length)return;tidy();draw()}
 function listen(){
   const e=new EventSource('/api/events');
   e.onopen=async()=>{$('lost').hidden=true;await refresh();if(live.note?.text===T.off&&v.m==='one'&&!document.hidden){live.note=null;liveStart()}};

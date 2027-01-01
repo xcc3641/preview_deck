@@ -22,14 +22,23 @@ pdeck see                         # [button] <field: value> {slider: value} text
 pdeck reload                      # show edited code, page and state kept
 pdeck sheet                       # pictures of all pages in one file, plus what does not fit
 pdeck sheet paywall --device all  # one page on every device, including ones not switched on
+pdeck sheet --device all          # everything; a few minutes, one picture takes 1 to 7 s
 pdeck down
 ```
 
 `open` also takes `--device ipad`, `--rotate`, `--text 1.5` and `--set name=value`.
+What you leave out goes back to the default, the language too. The first line of
+the answer says what you got. Long waits say what they wait for.
+
+`--device all` takes tablets and unfolded phones both ways round. Half folded is
+left out, as it has the same size as unfolded. `sheet` ends with what it looked at
+and exits with 1 when a picture could not be taken.
+
 The *Copy for agent* button on the page gives the `open` line for what you see.
 
 Controls without an accessibility name are listed by where they are written,
-such as `[?dial.dart:147]`, and can be used by that name. `[outside]` is the area
+such as `[?dial.dart:147]`, and can be used by that name. `✓` and `(off)` appear
+when the control tells its state to screen readers. `[outside]` is the area
 around a sheet or dialog; tapping it closes them.
 
 ## Set up an app

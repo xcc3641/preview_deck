@@ -297,6 +297,7 @@ class Daemon {
     res.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
     void say(String s) => res.write('$s\n');
     var code = 0;
+    final news = _keepPosted(say);
     try {
       project = ProjectConfig.load(root);
       final args = Args(argv.skip(1).toList());
@@ -305,7 +306,7 @@ class Daemon {
           await _up(say, quiet: args.on.contains('quiet'));
         case 'sheet':
           await _up(say, quiet: true);
-          await _sheetCommand(args, say);
+          if (!await _sheetCommand(args, say)) code = 1;
         case 'status':
           say(_status());
         case 'down':
@@ -322,6 +323,7 @@ class Daemon {
       say('The tool itself failed: $e (details: $cache/daemon.log)');
       code = 2;
     }
+    news.cancel();
     _busy--;
     _lastCommand = _clock.elapsed;
     res.write('\u0000$code');
@@ -329,24 +331,27 @@ class Daemon {
   }
 
   /// Silence looks like a hang, so a long wait says what it waits for.
+  Timer _keepPosted(void Function(String) say) {
+    final t = Stopwatch()..start();
+    var told = '';
+    return Timer.periodic(const Duration(seconds: 3), (n) {
+      final text = switch ((_app.state, _progress)) {
+        (AppState.queued, _) => 'Waiting for another build to finish',
+        (AppState.compiling, _) => 'Compiling',
+        (_, (:final done, :final of)) => 'Picture ${done + 1} of $of',
+        _ when n.tick < 4 => '',
+        _ => 'Still working, this computer is busy',
+      };
+      final kind = text.replaceAll(RegExp(r'\d+'), '');
+      if (kind.isEmpty || (kind == told && n.tick % 10 != 0)) return;
+      told = kind;
+      say('$text (${t.elapsed.inSeconds} s) …');
+    });
+  }
+
   Future<void> _up(void Function(String) say, {bool quiet = false}) async {
     final was = _app.state, t = Stopwatch()..start();
-    AppState? told;
-    final news = Timer.periodic(const Duration(seconds: 3), (n) {
-      if (_app.state == told && n.tick % 20 != 0) return;
-      told = _app.state;
-      final text = switch (told) {
-        AppState.queued => 'Waiting for another build to finish',
-        AppState.compiling => 'Compiling',
-        _ => null,
-      };
-      if (text != null) say('$text (${t.elapsed.inSeconds} s) …');
-    });
-    try {
-      await _app.start();
-    } finally {
-      news.cancel();
-    }
+    await _app.start();
     if (_pages.isEmpty || was != AppState.ready) {
       // Compiling is not enough: make sure a page really comes up.
       await _agent(() async {
@@ -636,7 +641,8 @@ class Daemon {
 
   // ---------------------------------------------------------------- pictures
 
-  Future<void> _sheetCommand(Args a, void Function(String) say) async {
+  /// False when a picture is missing.
+  Future<bool> _sheetCommand(Args a, void Function(String) say) async {
     final pages = a.words.isEmpty ? [for (final p in _pages) p['id']! as String] : a.words;
     pages.forEach(_checkPage);
     _checkStates(a.set);
@@ -651,16 +657,22 @@ class Daemon {
     ];
     final t = Stopwatch()..start();
     final bad = await _sheet(combos, say);
-    say('${combos.length} pictures in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}');
-    final over = combos.where((c) => _shots.shots[c.key]?['over'] != null).toList();
-    say(over.isEmpty ? 'Everything fits.' : 'Does not fit:');
+    final got = combos.where((c) => !_shots.failed(c.key)).toList();
+    say('${got.length} pictures in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}');
+    bad.forEach(say);
+    String all(Iterable<String> l) => l.toSet().join(', ');
+    final over = got.where((c) => _shots.shots[c.key]?['over'] != null).toList();
+    say(
+      'Looked at ${all(got.map((c) => c.screen.id))}; ${all(got.map((c) => c.lang))}; text ${all(got.map((c) => number(c.text)))}. '
+      '${over.isEmpty ? 'Nothing overflows there.' : 'Does not fit:'}',
+    );
     for (final c in over) {
       final o = (_shots.shots[c.key]!['over']! as List).first as Map;
       say(
         '  ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}: ${number((o['px'] as num).toDouble())} px at the ${o['side']}, ${o['at']}',
       );
     }
-    bad.forEach(say);
+    return bad.isEmpty;
   }
 
   /// Takes the pictures; returns what went wrong, one line each.
@@ -682,48 +694,55 @@ class Daemon {
       judge = await (await _chrome()).open('about:blank', 400, 400);
       await judge.eval(_judge);
       for (final (i, c) in combos.indexed) {
-        final t = Stopwatch()..start();
-        try {
-          if (tab == null) {
-            tab = await _load(
-              _browserPage(c.params),
-              c.screen.w,
-              c.screen.h,
-              before: _standStill(project.clock),
+        for (var go = 1; go <= 2; go++) {
+          final t = Stopwatch()..start();
+          try {
+            if (tab == null) {
+              tab = await _load(
+                _browserPage(c.params),
+                c.screen.w,
+                c.screen.h,
+                before: _standStill(project.clock),
+              );
+            } else {
+              await tab.resize(c.screen.w, c.screen.h);
+            }
+            await tab.eval('__again()');
+            final said = await _ask(tab, 'pdeck.open(${jsonEncode(jsonEncode(c.params))})');
+            if (said != '') throw DeckError('$said');
+            final over = await _ask(tab, 'pdeck.over()') as List;
+            final image = await tab.shot();
+            final taken = t.elapsedMilliseconds;
+            // Parts that move by themselves are remembered from earlier runs and
+            // looked for again only when a difference is left over.
+            var moves = _shots.shots[c.key]?['moves'] as List? ?? const [];
+            var watched = false;
+            await _shots.put(c, image, over, commit, (a, b) async {
+              final pair = '"${base64Encode(a)}","${base64Encode(b)}"';
+              Future<bool> same() async => await judge!.eval('same($pair,${jsonEncode(moves)})') == true;
+              if (await same()) return true;
+              // Once a page has really changed, its other sizes need no second look.
+              if (watched || changed.contains(c.page)) return false;
+              watched = true;
+              final more = jsonEncode([base64Encode(image), ...await _watch(tab!, c)]);
+              moves = {...moves, ...await judge!.eval('moving($more)') as List}.toList();
+              if (await same()) return true;
+              changed.add(c.page);
+              return false;
+            });
+            _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
+            if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
+            break;
+          } on DeckError catch (e) {
+            if (_quitting) rethrow;
+            await tab?.close().catchError((_) {});
+            tab = null;
+            if (go == 1) continue;
+            _shots.fail(c);
+            bad.add(
+              'No picture of ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}, tried twice: $e',
             );
-          } else {
-            await tab.resize(c.screen.w, c.screen.h);
           }
-          await tab.eval('__again()');
-          final said = await _ask(tab, 'pdeck.open(${jsonEncode(jsonEncode(c.params))})');
-          if (said != '') throw DeckError('$said');
-          final over = await _ask(tab, 'pdeck.over()') as List;
-          final image = await tab.shot();
-          final taken = t.elapsedMilliseconds;
-          // Parts that move by themselves are remembered from earlier runs and
-          // looked for again only when a difference is left over.
-          var moves = _shots.shots[c.key]?['moves'] as List? ?? const [];
-          var watched = false;
-          await _shots.put(c, image, over, commit, (a, b) async {
-            final pair = '"${base64Encode(a)}","${base64Encode(b)}"';
-            Future<bool> same() async => await judge!.eval('same($pair,${jsonEncode(moves)})') == true;
-            if (await same()) return true;
-            // Once a page has really changed, its other sizes need no second look.
-            if (watched || changed.contains(c.page)) return false;
-            watched = true;
-            final more = jsonEncode([base64Encode(image), ...await _watch(tab!, c)]);
-            moves = {...moves, ...await judge!.eval('moving($more)') as List}.toList();
-            if (await same()) return true;
-            changed.add(c.page);
-            return false;
-          });
-          _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
-          if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
-        } on DeckError catch (e) {
-          if (_quitting) rethrow;
-          bad.add('No picture of ${c.page} on ${c.screen.id}, ${c.lang}: $e');
-          await tab?.close().catchError((_) {});
-          tab = null;
         }
         step(i + 1);
       }
@@ -764,13 +783,19 @@ class Daemon {
       '<style>body{margin:24px;background:#f4f4f2;font:13px -apple-system,sans-serif;color:#26282c;width:max-content;max-width:${wide ? 'none' : '1700px'}}'
       'div{display:flex;flex-wrap:${wide ? 'nowrap' : 'wrap'};gap:20px;margin-bottom:22px}figure{margin:0;position:relative}'
       'img{display:block;height:${tall}px;border-radius:10px}i{position:absolute;border:2px solid #d9532c;border-radius:4px;box-sizing:border-box}'
-      'figcaption{padding-top:6px;white-space:nowrap}b{color:#d9532c}</style>',
+      'p{margin:0;border-radius:10px;background:#e6e6e2;display:grid;place-items:center}figcaption{padding-top:6px;white-space:nowrap}b{color:#d9532c}</style>',
     );
     for (final row in rows.values) {
       html.write('<div>');
       for (final c in row) {
         final s = _shots.shots[c.key];
-        if (s == null) continue;
+        if (s == null || _shots.failed(c.key)) {
+          html.write(
+            '<figure><p style="height:${tall}px;width:${tall * c.screen.w / c.screen.h}px">no picture</p>'
+            '<figcaption>${c.page} · ${c.screen.id} · ${c.lang}</figcaption></figure>',
+          );
+          continue;
+        }
         final over = (s['over'] as List?)?.first as Map?;
         html.write('<figure><img src="${url}shots/${Uri.encodeComponent(c.key)}.webp?${s['at']}">');
         if (over?['rect'] case [final num x, final num y, final num w, final num h]) {

@@ -155,7 +155,7 @@ class _Bridge {
     final ctx = app.navigatorKey.currentContext;
     if (ctx == null || !ctx.mounted) return 'the app did not start: ${_errors.firstOrNull ?? 'no navigator'}';
     final opened = Future.sync(() => page.open(ctx));
-    page.wait ? await opened.timeout(const Duration(seconds: 15)) : unawaited(opened);
+    page.wait ? await opened.timeout(const Duration(seconds: 30)) : unawaited(opened);
     await _settle();
     return '';
   }
@@ -262,6 +262,7 @@ class _Bridge {
         'side': w > h ? 'right' : 'bottom',
         'rect': [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
         'at': _source(ro),
+        if (!seen) 'covered': true,
       });
     });
     for (final l in [found, covered]) {
