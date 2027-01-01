@@ -124,6 +124,7 @@ With the page open it takes about 2 GB: compiler 1 GB, browser page 0.7 GB.
 
 ## What it does not do
 
+- Android: pages run with iOS behaviour and spacing, on any device.
 - Real phones. Shaders, blur, system fonts and speed can look different there.
 - Tell the app about the fold. *Half* draws the crease, nothing moves.
 - Find text that is cut off with an ellipsis. Only rows and columns that

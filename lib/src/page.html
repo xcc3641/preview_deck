@@ -41,11 +41,11 @@ main{flex:1;min-height:0;position:relative}
 .tile img{display:block;width:100%;height:100%}
 .tile:hover .shot{transform:translateY(-3px);box-shadow:0 2px 4px rgba(40,42,46,.14),0 14px 30px rgba(40,42,46,.18)}
 .tile.last .shot{outline:2px solid var(--ink);outline-offset:4px}
-.cap{display:flex;justify-content:space-between;gap:8px;padding:8px 2px 0;font-size:13px;line-height:18px;white-space:nowrap}
+.cap{display:flex;justify-content:space-between;gap:6px;padding:8px 2px 0;font-size:13px;line-height:18px;white-space:nowrap}
 .cap em,nav em{font-style:normal;color:var(--sub);font-weight:400}
-.cap span:first-child{overflow:hidden;text-overflow:ellipsis}
+.cap span:first-child{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .at{display:block;padding:1px 2px 0;font-size:12px;color:var(--sub);white-space:nowrap}
-.tag{color:var(--hot);font-weight:600;white-space:nowrap}
+.tag{color:var(--hot);font-weight:600;white-space:nowrap;display:flex;gap:4px;min-width:0}.tag i{font-style:normal;overflow:hidden;text-overflow:ellipsis}.tag u{text-decoration:none;flex:none}
 
 #one{height:100%;display:grid;grid-template:minmax(0,1fr)/196px minmax(0,1fr)}
 nav{border-right:1px solid var(--line);padding:16px 12px;overflow:auto}
@@ -66,9 +66,10 @@ nav b{color:var(--hot);font-weight:600}
 .before .box{visibility:hidden}
 .scr .still{transition:opacity .2s}
 .scr .still.gone{opacity:0}
+.scr .still.dim{filter:brightness(.5)}
 .note{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;background:rgba(23,24,26,.94);color:#f2f2ef;text-align:center;white-space:pre-wrap;word-break:break-word}
 .note .btn{background:#f2f2ef;color:var(--ink);box-shadow:none}
-.wait{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:6px 14px;border-radius:99px;background:rgba(38,40,44,.86);color:#f2f2ef;font-size:13px;white-space:nowrap}
+.wait{border:0;font-family:inherit;font-variant-numeric:tabular-nums;position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:6px 14px;border-radius:99px;background:#f2f2ef;color:var(--ink);font-size:13px;white-space:nowrap}
 .cam{position:absolute;background:#0f1012;border-radius:99px;pointer-events:none}
 .crease{position:absolute;inset:0;pointer-events:none}
 .box{position:absolute;pointer-events:none;border:2px solid var(--hot);border-radius:6px}
@@ -107,11 +108,11 @@ nav b{color:var(--hot);font-weight:600}
 <script>
 const zh=navigator.language.startsWith('zh');if(zh)document.documentElement.lang='zh-CN';
 const T=zh?{failed:'没拍成',all:'总览',one:'交互',every:'全部',over:'放不下',changed:'改过',devices:'所有设备',normal:'标准',big:'大字',up:'竖',side:'横',closed:'合上',half:'半折',open:'展开',
-  shoot:'重新出图',first:'出图',none:'还没有图',old:'代码改过，图是旧的',taken:t=>`${t} 的图`,shooting:(a,b)=>`出图中 ${a} / ${b}`,before:'按住看改前',copy:'复制给 agent',copied:'已复制：',
-  off:'歇了，省电脑',go:'继续',queued:'在排队等编译',compiling:'正在编译，约 20 秒',starting:'正在打开',elsewhere:'在另一个窗口里开着',here:'在这里用',lost:'服务停了。在 App 目录里跑 pdeck up，再刷新这一页',zoom:'原大 / 适合窗口'}
+  shoot:'重新出图',first:'出图',none:'还没有图',old:'代码改过，图是旧的',rest:n=>`另有 ${n} 张还没重拍`,taken:t=>`${t} 的图`,shooting:(a,b)=>`出图中 ${a} / ${b}`,before:'按住看改前',copy:'复制给 agent',copied:'已复制：',
+  off:'歇了，省电脑',go:'继续',off1:'准备编译',queued:'排队，等别的编译结束',compiling:'编译中',turn:'等另一页先打开',load:'编译好了，载入 App 中',main:'App 已启动，画第一屏',page:'打开这一页',secs:n=>`${n} 秒`,again:'点这里重来',elsewhere:'在另一个窗口里开着',here:'在这里用',lost:'服务停了。在 App 目录里跑 pdeck up，再刷新这一页',zoom:'原大 / 适合窗口'}
 :{failed:'No picture',all:'Overview',one:'Use',every:'All',over:'Does not fit',changed:'Changed',devices:'All devices',normal:'Normal',big:'Large text',up:'Upright',side:'Sideways',closed:'Closed',half:'Half',open:'Open',
-  shoot:'Take again',first:'Take pictures',none:'No pictures yet',old:'Code changed since these were taken',taken:t=>`Taken ${t}`,shooting:(a,b)=>`Taking ${a} / ${b}`,before:'Hold for before',copy:'Copy for agent',copied:'Copied: ',
-  off:'Resting to save memory',go:'Continue',queued:'Waiting for another build',compiling:'Compiling, about 20 s',starting:'Opening',elsewhere:'Open in another window',here:'Use it here',lost:'The service stopped. Run pdeck up in the app folder, then reload this page',zoom:'Actual size / fit'};
+  shoot:'Take again',first:'Take pictures',rest:n=>`${n} other pictures are older than the code`,none:'No pictures yet',old:'Code changed since these were taken',taken:t=>`Taken ${t}`,shooting:(a,b)=>`Taking ${a} / ${b}`,before:'Hold for before',copy:'Copy for agent',copied:'Copied: ',
+  off:'Resting to save memory',go:'Continue',off1:'Getting ready to compile',queued:'In the queue behind another build',compiling:'Compiling',turn:'Waiting for another page to open',load:'Compiled, loading the app',main:'App started, drawing the first screen',page:'Opening this page',secs:n=>`${n} s`,again:'click to start over',elsewhere:'Open in another window',here:'Use it here',lost:'The service stopped. Run pdeck up in the app folder, then reload this page',zoom:'Actual size / fit'};
 const LANG={zh:'中',de:'德',en:'英',ja:'日',ko:'韩',fr:'法',es:'西'};
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const me=Math.random().toString(36).slice(2);
@@ -158,7 +159,7 @@ function draw(){
   $('mode').children[0].textContent=T.all;$('mode').children[1].textContent=T.one;
   $('mode').onclick=e=>e.target.dataset.v&&set({m:e.target.dataset.v});press($('mode'),v.m);
   $('devs').hidden=groups.length<2;$('devs').style.visibility=mix?'hidden':'';
-  $('devs').replaceChildren(...groups.map(g=>{const l=S.devices.filter(x=>x.group===g),x=l.at(-1),b=el('button'),i=el('i',l.length>1?'fold':''),k=Math.min(.031,31/x.screen.h);
+  $('devs').replaceChildren(...groups.map(g=>{const l=S.devices.filter(x=>x.group===g),x=l.at(-1),b=el('button'),i=el('i',l.length>1?'fold':''),k=Math.min(.031,27/x.screen.h);
     i.style.cssText=`width:${x.screen.w*k}px;height:${x.screen.h*k}px`;b.append(i,groupName(g));b.dataset.v=g;b.onclick=()=>set({d:x.id,r:''});return b}));press($('devs'),d.group);
   seg('pose',S.devices.filter(x=>x.group===d.group).map(x=>[x.id,poseName(x)]),d.id,k=>set({d:k}),mix);
   const wide=d.screen.w>d.screen.h;
@@ -190,7 +191,9 @@ function drawAll(s){
   if(S.devices.length>1)C.splice(1,0,el('span','',T.devices));
   const d=new Date(at);
   const stamp=(d.toDateString()===new Date().toDateString()?'':`${d.getMonth()+1}-${d.getDate()} `)+d.toTimeString().slice(0,5);
-  const w=el('span','when',S.progress?T.shooting(...S.progress):!at?T.none:stale?T.old:T.taken(stamp));C.push(w);
+  // Talks about the pictures in view; the others only count when these are fine.
+  const view=v.f==='over'?bad:v.f==='new'?fresh:S.pages.map(p=>shot(p.id)).filter(Boolean),old=l=>l.filter(x=>x.at<S.codeAt).length;
+  const w=el('span','when',S.progress?T.shooting(...S.progress):!at?T.none:old(view)?T.old:old(all)?T.rest(old(all)):T.taken(stamp));C.push(w);
   if(!S.progress){const b=el('button','btn',at?T.shoot:T.first);b.onclick=()=>{S.progress=[0,'…'];draw();fetch('/api/sheet',{method:'POST'})};C.push(b)}
   $('chips').replaceChildren(...C);
   const G=$('grid'),W=$('all').clientWidth-64,H=$('all').clientHeight-92;
@@ -198,7 +201,7 @@ function drawAll(s){
     const t=el('button','tile'+(last?' last':'')),x=S.shots[k],b=el('span','shot'+(x?'':' none')),c=el('span','cap');t.style.width=g.w/g.h*h+'px';b.style.height=h+'px';
     if(x){const i=new Image();i.src=src(k);i.alt='';b.append(i);if(x.over)b.append(...boxes(x.over,g))}
     c.append(...cap);t.append(b,c);if(sub)t.append(el('span','at',sub));t.onclick=()=>set({m:'one',...go});return t};
-  const tag=(x,...where)=>el('span','tag',[...where,px(x.over[0].px)].join(' '));
+  const tag=(x,...where)=>{const t=el('span','tag'),n=px(x.over[0].px);if(where.length)t.append(el('i','',where.join(' ').replace('iPhone SE','SE')));t.append(el('u','',n));t.title=[...where,n].join(' ');return t};
   const where=x=>[...(S.devices.length>1?[devName(x.d)+(x.r?` ${x.d.screen.w>x.d.screen.h?T.up:T.side}`:'')]:[]),...(S.texts.length>1&&x.text!==1?[textName(x.text)]:[]),...(S.langs.length>1?[lang(x.lang)]:[])];
   if(v.f!=='all'){
     const L=v.f==='over'?bad:fresh,sizes=L.map(x=>scrOf(x.d,x.r)),sum=sizes.reduce((a,g)=>a+g.w/g.h,0),one=Math.min(520,H-60,(W-40*(L.length-1)-2)/sum),h=one>300?one:Math.max(260,Math.min(400,(H-26)/2-48));
@@ -235,12 +238,12 @@ function drawOne(d,g){
   // Everything but the running app is drawn again.
   [...s.children].forEach(x=>x!==live.frame&&x.remove());
   const k=keyOf(v.p),x=S.shots[k];
-  if(x&&live.now!==v.p){const i=new Image();i.src=src(k);i.alt='';i.className='still';s.append(i)}
+  if(x&&live.now!==v.p){const i=new Image();i.src=src(k);i.alt='';i.className=live.starting?'still dim':'still';s.append(i)}
   if(x?.before){const i=new Image();i.src=src(k,true);i.alt='';i.className='old';s.append(i)}
   if(d.crease){const a=g.w>g.h?'90deg':'180deg',c=el('i','crease');c.style.background=`linear-gradient(${a},transparent 48%,rgba(0,0,0,.45) calc(50% - 1px),rgba(255,255,255,.34) calc(50% - 1px),rgba(255,255,255,.34) 50%,rgba(0,0,0,.45) 50%,transparent 52%)`;s.append(c)}
   const over=live.now===v.p?live.over:x?.over;if(over?.length)s.append(...boxes(over,g));
   if(live.note){const n=el('div','note',live.note.text);if(live.note.button){const b=el('button','btn',live.note.button);b.onclick=()=>{live.note=null;liveStart()};n.append(b)}s.append(n)}
-  else if(live.now!==v.p)s.append(el('span','wait',S.app==='queued'?T.queued:S.app!=='ready'?T.compiling:T.starting));
+  else if(live.now!==v.p)s.append(waiting());
   const f=$('foot');f.replaceChildren();
   if(over?.length)f.append(el('span','tag',`${T.over} ${px(over[0].px)}`));
   f.append(el('span','',`${g.w} × ${g.h}`));
@@ -251,7 +254,17 @@ function drawOne(d,g){
 let tt;function toast(t){const o=$('toast');o.textContent=t;o.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>o.classList.remove('on'),2200)}
 
 // ---------------------------------------------------------------- the one running app
-const live={frame:null,now:'',over:null,note:null,starting:false};
+// Says which step it is at and for how long, so that slow does not look like stuck.
+const step={name:'',at:0};
+function waiting(){
+  const name=!live.starting?'page':S.app==='off'?'off1':S.app!=='ready'?S.app:live.step;
+  if(name!==step.name)Object.assign(step,{name,at:Date.now()});
+  const n=Math.floor((Date.now()-step.at)/1000),late=n>=60&&/load|main|page/.test(name);
+  const b=el('button','wait',[T[name],...(n>2?[T.secs(n)]:[]),...(late?[T.again]:[])].join(' · '));
+  b.disabled=!late;b.onclick=()=>{liveDrop();liveStart()};return b;
+}
+setInterval(()=>{const w=S&&v.m==='one'&&$('scr').querySelector('.wait');if(w)w.replaceWith(waiting());else step.name=''},1000);
+const live={step:'turn',frame:null,now:'',over:null,note:null,starting:false};
 const params=()=>({page:v.p,lang:v.l,text:+v.t,pad:scrOf(dev(),v.r).safe,set:{}});
 const say=m=>live.frame?.contentWindow.postMessage(JSON.stringify(m),'*');
 function liveSync(was){
@@ -263,11 +276,11 @@ function liveSync(was){
   else if(was.d!==v.d||was.r!==v.r||was.l!==v.l||was.t!==v.t){live.over=null;say({do:'change',p:params()})}
 }
 async function liveStart(){
-  live.starting=true;live.now='';draw();
+  live.starting=true;live.step='turn';live.now='';draw();
   const r=await fetch('/api/live?who='+me,{method:'POST'}).then(r=>r.json()).catch(()=>({failed:T.lost}));
   if(r.failed){live.starting=false;live.note={text:r.failed,button:T.go};return draw()}
   if(v.m!=='one'||!live.starting){live.starting=false;fetch('/api/booted',{method:'POST'});return}
-  live.frame?.remove();const f=live.frame=document.createElement('iframe');f.title=S.name;f.allow='clipboard-write';live.asked=JSON.stringify(params());
+  live.step='load';live.frame?.remove();const f=live.frame=document.createElement('iframe');f.title=S.name;f.allow='clipboard-write';live.asked=JSON.stringify(params());
   f.src=`${r.url}?pdeck=${encodeURIComponent(live.asked)}`;$('scr').prepend(f);draw();
 }
 function liveDrop(note){live.frame?.remove();Object.assign(live,{frame:null,now:'',over:null,starting:false,note:note||null});if(v.m==='one')draw()}
@@ -276,6 +289,7 @@ function liveRest(){clearTimeout(live.rest);if(!live.frame){live.starting=false;
 addEventListener('message',e=>{
   if(!live.frame||e.source!==live.frame.contentWindow)return;
   const m=JSON.parse(e.data);
+  if(m.did==='main'){live.step='main';if(v.m==='one')draw()}
   if(m.did==='start'){
     fetch('/api/booted',{method:'POST'});live.starting=false;
     const asked=JSON.parse(live.asked);live.now=asked.page;
@@ -317,6 +331,7 @@ function listen(){
   e.onerror=()=>{$('lost').textContent=T.lost;$('lost').hidden=false};
   e.onmessage=x=>{const m=JSON.parse(x.data);
     if(m.live&&m.live!==me&&(live.frame||live.starting))liveDrop({text:T.elsewhere,button:T.here});
+    if(m.state&&S){S.app=m.state;if(v.m==='one')draw()}
     if(m.state==='off'&&live.frame)liveDrop({text:T.off,button:T.go});
     if(m.redraw)say({do:'redraw'});
     if(m.failed)toast(m.failed);

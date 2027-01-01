@@ -92,7 +92,10 @@ class _Bridge {
   }
 
   Future<void> run() async {
+    // A desktop browser would get desktop spacing, unlike the pictures and a phone.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     _hookErrors();
+    if (_inFrame) _tellParent({'did': 'main'});
     PaintingBinding.instance.systemFonts.addListener(() => _fontChanges++);
     runApp(ListenableBuilder(listenable: Listenable.merge([_shown, _params]), builder: _root));
     _exports();
@@ -213,6 +216,16 @@ class _Bridge {
 
   Rect _rectOf(RenderObject ro) => MatrixUtils.transformRect(ro.getTransformTo(null), ro.semanticBounds);
 
+  /// The part of [ro] that no list or clip around it cuts off.
+  Rect _visible(RenderObject ro) {
+    var r = _rectOf(ro).intersect(Offset.zero & _screen);
+    for (RenderObject child = ro; child.parent != null; child = child.parent!) {
+      final outer = child.parent!, clip = outer.describeApproximatePaintClip(child);
+      if (clip != null) r = r.intersect(MatrixUtils.transformRect(outer.getTransformTo(null), clip));
+    }
+    return r;
+  }
+
   /// False for a page that has another one on top of it.
   bool _onTop(RenderObject ro) {
     if (ro.debugCreator case DebugCreator(:final element)) {
@@ -250,7 +263,7 @@ class _Bridge {
           h += c.size.height;
         });
       }
-      final r = _rectOf(ro).intersect(Offset.zero & _screen);
+      final r = _visible(ro);
       if (r.width <= 0 || r.height <= 0) return;
       final seen = [
         .25,
@@ -508,8 +521,10 @@ class _Bridge {
 
   bool get _inFrame => !(_window.parent as JSAny).strictEquals(_window as JSAny).toDart;
 
+  void _tellParent(Map<String, Object?> m) => _window.parent.postMessage(jsonEncode(m).toJS, '*');
+
   void _followParent() {
-    void say(Map<String, Object?> m) => _window.parent.postMessage(jsonEncode(m).toJS, '*');
+    final say = _tellParent;
     _window.addEventListener(
       'message',
       ((_MessageEvent e) {
