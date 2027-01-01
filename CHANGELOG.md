@@ -1,3 +1,13 @@
+## Unreleased
+
+- The page is redrawn: one bar, larger and steadier pictures, light and dark.
+- Click a picture to see it large, then use it. Back, reload and links keep the place.
+- Pages say in which language or on which device something does not fit.
+- Keys for everything that is done often; `?` lists them.
+- Compiling, compile errors, a lost service and a missing web folder are each explained.
+- `pdeck` and the page give whole pixels: `10 px`, not `9.7 px`.
+- Pictures no longer show the debug banner.
+
 ## 0.1.0
 
 First release.

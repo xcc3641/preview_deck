@@ -9,7 +9,8 @@ simulator. For Flutter developers, and for the coding agents that work with them
 
 - **You** open one local address. *Overview* shows a picture of every page and
   circles what does not fit. *Languages* puts one page in every language side by
-  side. *Use* runs the real app in a device frame.
+  side. *Use* runs the real app in a device frame. Click a picture to see it
+  large; `?` lists the keys.
 - **An agent** runs `pdeck`. It opens pages and taps buttons by name, and gets a
   few lines of text back instead of screenshots.
 
