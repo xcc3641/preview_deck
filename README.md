@@ -4,7 +4,8 @@ See every page of a Flutter app at once, click through one live device, and let
 coding agents use the same pages by button name.
 
 - **People** open one local address. *Overview* shows a picture of every page
-  and circles what does not fit. *Use* runs the real app in a device frame.
+  and circles what does not fit. *Languages* puts one page in every language
+  side by side. *Use* runs the real app in a device frame.
 - **Agents** run `pdeck`. It answers in a few lines of text instead of
   screenshots, and says so when a button is covered or not there.
 
@@ -19,8 +20,12 @@ pdeck tap "See all plans"         # part of a name is enough; prints what change
 pdeck type "Image URL" "https://…"
 pdeck drag "Strength" -60
 pdeck see                         # [button] <field: value> {slider: value} text
+pdeck lang                        # the languages there are
+pdeck lang de                     # the open page in German, state kept
 pdeck reload                      # show edited code, page and state kept
 pdeck sheet                       # pictures of all pages in one file, plus what does not fit
+pdeck sheet --lang de             # the same in German
+pdeck sheet paywall --lang all    # one page in every language, side by side
 pdeck sheet paywall --device all  # one page on every device, including ones not switched on
 pdeck sheet --device all          # everything; a few minutes, one picture takes 1 to 7 s
 pdeck down
@@ -29,6 +34,17 @@ pdeck down
 `open` also takes `--device ipad`, `--rotate`, `--text 1.5` and `--set name=value`.
 What you leave out goes back to the default, the language too. The first line of
 the answer says what you got. Long waits say what they wait for.
+
+Without `--lang`, everything uses the first language in `preview_deck.yaml`.
+`pdeck sheet --lang all` takes every page in every language: 18 pages in 8
+languages are 144 pictures and take about 5 minutes.
+
+On the page, pictures are taken when you look at them: switch to a language and
+only the missing ones are drawn, in the order you see them. A button takes all
+the others, with the time it needs, and can be stopped. The small red number on
+a language counts its pages with a fault; `✓` means every page was looked at and
+none was found. Text you can scroll to is no fault, and text shortened with `…`
+is not looked for.
 
 `--device all` takes tablets and unfolded phones both ways round. Half folded is
 left out, as it has the same size as unfolded. `sheet` ends with what it looked at
@@ -92,7 +108,7 @@ devices:
   # - ipad
   # - duo             # closed, half and open
   # - {id: pixel, name: Pixel, size: 412x915, safe: [24, 0, 24, 0]}
-langs: [en]           # the first one is the default
+langs: [en]           # the first one is the default; [en, de, ja] adds a switch
 text: [1]             # [1, 1.5] adds large text
 # port: 4420          # keeps the address the same when you preview several apps
 ```
@@ -128,8 +144,9 @@ With the page open it takes about 2 GB: compiler 1 GB, browser page 0.7 GB.
 - Android: pages run with iOS behaviour and spacing, on any device.
 - Real phones. Shaders, blur, system fonts and speed can look different there.
 - Tell the app about the fold. *Half* draws the crease, nothing moves.
-- Find text that is cut off with an ellipsis. Only rows and columns that
-  overflow are reported.
+- Find text that is cut off with an ellipsis. Reported are rows and columns that
+  overflow, Latin and Cyrillic words broken in the middle, and lines of text with
+  the edge of a button across them.
 - Run without macOS: written for Linux too, but only macOS has been tried.
 
 Installing from source: `tool/install.sh` compiles `pdeck` to `~/.local/bin`.

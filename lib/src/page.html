@@ -11,20 +11,25 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Helvetica Neue",sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;height:76px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--line);flex:none}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;min-height:76px;padding:12px 24px;background:var(--card);border-bottom:1px solid var(--line);flex:none}
 .seg{display:inline-flex;background:var(--well);border-radius:10px;padding:3px}
 .seg button{padding:7px 12px;border-radius:8px;color:var(--sub);white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(40,42,46,.14)}
 .mode button{padding:8px 22px;font-size:15px}
-.devs{display:flex;gap:4px}
+.devs{display:flex;gap:4px;margin:-4px auto}
 .devs button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;min-width:76px;height:60px;padding:0 8px 7px;border-radius:10px;font-size:12px;color:var(--sub);white-space:nowrap}
 .devs i{display:block;border:1.5px solid currentColor;border-radius:3px;position:relative}
 .devs i.fold::after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed currentColor}
 .devs button[aria-pressed=true]{background:var(--well);color:var(--ink);font-weight:600}
-.right{display:flex;justify-content:flex-end;gap:10px;align-items:center}
+.right{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-left:auto;min-width:0}
+#lang{max-width:100%;overflow-x:auto}
+.seg sup.ok{color:var(--sub);font-weight:400}
+:lang(vi){font-family:"Helvetica Neue",sans-serif}
+@media(max-width:1100px){header{padding:12px 16px}#lang button{padding:7px 8px;font-size:13px}}
+.seg sup{font-size:11px;line-height:0;margin-left:3px;color:var(--hot);font-weight:600}
 main{flex:1;min-height:0;position:relative}
 
-#all{height:100%;overflow:auto;padding:18px 32px 20px}
+#all{height:100%;overflow:auto;scrollbar-gutter:stable;padding:18px 32px 20px}
 .chips{display:flex;align-items:center;gap:8px;min-height:34px;margin-bottom:16px}
 .chips button{padding:6px 14px;border-radius:16px;color:var(--sub)}
 .chips button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
@@ -33,27 +38,35 @@ main{flex:1;min-height:0;position:relative}
 .chips b{font-weight:600;margin-left:5px}
 .chips .hot b{color:var(--hot)}
 .chips .when{margin-left:auto;padding:0;border:0}
-.chips .btn{color:var(--ink);border-radius:9px;padding:7px 14px}
-.grid{display:flex;flex-wrap:wrap;row-gap:26px}
+.chips .btn{color:var(--ink);border-radius:9px;padding:7px 14px;flex:none}
+.chips h2{font-size:16px;font-weight:600}
+.tile .soon{animation:soon 1.4s ease-in-out infinite alternate}
+@keyframes soon{to{background:#dcdcd8}}
+.grid{display:flex;flex-wrap:wrap;align-items:flex-start;row-gap:26px}
 .tile{display:block;text-align:left;flex:none}
 .tile .shot{display:block;position:relative;border-radius:14px;overflow:hidden;background:var(--screen);transition:transform .15s,box-shadow .15s;box-shadow:0 1px 2px rgba(40,42,46,.12),0 6px 18px rgba(40,42,46,.08)}
 .tile .none{background:var(--well);box-shadow:none}
 .tile img{display:block;width:100%;height:100%}
 .tile:hover .shot{transform:translateY(-3px);box-shadow:0 2px 4px rgba(40,42,46,.14),0 14px 30px rgba(40,42,46,.18)}
 .tile.last .shot{outline:2px solid var(--ink);outline-offset:4px}
-.cap{display:flex;justify-content:space-between;gap:6px;padding:8px 2px 0;font-size:13px;line-height:18px;white-space:nowrap}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px;padding:8px 2px 0;font-size:13px;line-height:18px;white-space:nowrap}
 .cap em,nav em{font-style:normal;color:var(--sub);font-weight:400}
 .cap span:first-child{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .at{display:block;padding:1px 2px 0;font-size:12px;color:var(--sub);white-space:nowrap}
-.tag{color:var(--hot);font-weight:600;white-space:nowrap;display:flex;gap:4px;min-width:0}.tag i{font-style:normal;overflow:hidden;text-overflow:ellipsis}.tag u{text-decoration:none;flex:none}
+.tag{color:var(--hot);font-weight:600;white-space:nowrap;display:flex;gap:4px;min-width:0}.tag i{font-style:normal;overflow:hidden;text-overflow:ellipsis}.tag u{text-decoration:none;white-space:normal;text-align:left}
 
+#side{min-width:0;height:100%;overflow:auto;scrollbar-gutter:stable;padding:18px 32px 24px}
+#side .grid{gap:26px 24px}
+#side .tile{display:flex;flex-direction:column}
+#side .cap{order:-1;padding:0 2px 10px;font-weight:500}
 #one{height:100%;display:grid;grid-template:minmax(0,1fr)/196px minmax(0,1fr)}
 nav{border-right:1px solid var(--line);padding:16px 12px;overflow:auto}
 nav button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:10px 12px;border-radius:9px;color:var(--sub)}
 nav button:hover{background:var(--well)}
 nav button[aria-current=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
 nav em,nav b{font-size:12px;white-space:nowrap}
-nav b{color:var(--hot);font-weight:600}
+nav b{color:var(--hot);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+nav button span{flex:none}
 .stage{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0;min-height:0}
 .hold{flex:1;min-height:0;width:100%;display:grid;place-items:safe center;overflow:hidden}
 .hold.full{overflow:auto;padding:24px}
@@ -85,7 +98,7 @@ nav b{color:var(--hot);font-weight:600}
 <body>
 <div class="lost" id="lost" hidden></div>
 <header>
-  <div><span class="seg mode" id="mode"><button data-v="all"></button><button data-v="one"></button></span></div>
+  <div><span class="seg mode" id="mode"><button data-v="all"></button><button data-v="langs"></button><button data-v="one"></button></span></div>
   <div class="devs" id="devs"></div>
   <div class="right">
     <span class="seg" id="pose"></span>
@@ -98,7 +111,8 @@ nav b{color:var(--hot);font-weight:600}
   <section id="all"><div class="chips" id="chips"></div><div class="grid" id="grid"></div></section>
   <section id="one" hidden>
     <nav id="nav"></nav>
-    <div class="stage">
+    <div id="side"><div class="chips" id="bar"></div><div class="grid" id="row"></div></div>
+    <div class="stage" id="stage">
       <div class="hold" id="hold"><div class="dev" id="dev"><div class="scr" id="scr"></div><div class="cam" id="cam"></div></div></div>
       <div class="foot" id="foot"></div>
       <div class="toast" id="toast"></div>
@@ -107,13 +121,20 @@ nav b{color:var(--hot);font-weight:600}
 </main>
 <script>
 const zh=navigator.language.startsWith('zh');if(zh)document.documentElement.lang='zh-CN';
-const T=zh?{failed:'没拍成',all:'总览',one:'交互',every:'全部',over:'放不下',changed:'改过',devices:'所有设备',normal:'标准',big:'大字',up:'竖',side:'横',closed:'合上',half:'半折',open:'展开',
-  shoot:'重新出图',first:'出图',none:'还没有图',old:'代码改过，图是旧的',rest:n=>`另有 ${n} 张还没重拍`,taken:t=>`${t} 的图`,shooting:(a,b)=>`出图中 ${a} / ${b}`,before:'按住看改前',copy:'复制给 agent',copied:'已复制：',
+const T=zh?{failed:'没拍成',all:'总览',langs:'语言对比',one:'交互',split:'断词',under:'被按钮压住',out:s=>s+'（屏外）',others:(n,t)=>`其余 ${n} 张也出，${t}`,stop:'停',about:m=>m<1?'不到 1 分钟':`约 ${m} 分钟`,seen:(a,b)=>`查过 ${a} / ${b} 张`,every:'全部',over:'放不下',overAll:'放不下 · 所有语言',changed:'改过',devices:'所有设备',normal:'标准',big:'大字',up:'竖',side:'横',closed:'合上',half:'半折',open:'展开',
+  shoot:n=>n>1?`重出这 ${n} 张`:'重出这张',first:'出图',none:'还没有图',old:'代码改过，图是旧的',taken:t=>`${t} 的图`,shooting:(a,b)=>`出图中 ${a} / ${b}`,before:'按住看改前',copy:'复制给 agent',copied:'已复制：',
   off:'歇了，省电脑',go:'继续',off1:'准备编译',queued:'排队，等别的编译结束',compiling:'编译中',turn:'等另一页先打开',load:'编译好了，载入 App 中',main:'App 已启动，画第一屏',page:'打开这一页',secs:n=>`${n} 秒`,again:'点这里重来',elsewhere:'在另一个窗口里开着',here:'在这里用',lost:'服务停了。在 App 目录里跑 pdeck up，再刷新这一页',zoom:'原大 / 适合窗口'}
-:{failed:'No picture',all:'Overview',one:'Use',every:'All',over:'Does not fit',changed:'Changed',devices:'All devices',normal:'Normal',big:'Large text',up:'Upright',side:'Sideways',closed:'Closed',half:'Half',open:'Open',
-  shoot:'Take again',first:'Take pictures',rest:n=>`${n} other pictures are older than the code`,none:'No pictures yet',old:'Code changed since these were taken',taken:t=>`Taken ${t}`,shooting:(a,b)=>`Taking ${a} / ${b}`,before:'Hold for before',copy:'Copy for agent',copied:'Copied: ',
+:{failed:'No picture',all:'Overview',langs:'Languages',one:'Use',split:'cut word',under:'covered',out:s=>s+' (off screen)',others:(n,t)=>`Take the other ${n}, ${t}`,stop:'Stop',about:m=>m<1?'under a minute':`about ${m} min`,seen:(a,b)=>`${a} of ${b} pictures checked`,every:'All',over:'Does not fit',overAll:'Does not fit · all languages',changed:'Changed',devices:'All devices',normal:'Normal',big:'Large text',up:'Upright',side:'Sideways',closed:'Closed',half:'Half',open:'Open',
+  shoot:n=>n>1?`Retake these ${n}`:'Retake this',first:'Take pictures',none:'No pictures yet',old:'Code changed since these were taken',taken:t=>`Taken ${t}`,shooting:(a,b)=>`Taking ${a} / ${b}`,before:'Hold for before',copy:'Copy for agent',copied:'Copied: ',
   off:'Resting to save memory',go:'Continue',off1:'Getting ready to compile',queued:'In the queue behind another build',compiling:'Compiling',turn:'Waiting for another page to open',load:'Compiled, loading the app',main:'App started, drawing the first screen',page:'Opening this page',secs:n=>`${n} s`,again:'click to start over',elsewhere:'Open in another window',here:'Use it here',lost:'The service stopped. Run pdeck up in the app folder, then reload this page',zoom:'Actual size / fit'};
-const LANG={zh:'中',de:'德',en:'英',ja:'日',ko:'韩',fr:'法',es:'西'};
+// Every language by its own name. Two kinds of Chinese are told apart by script.
+const LANG={};
+function lang(l){
+  if(LANG[l])return LANG[l];
+  const c=l.replace('_','-'),id=/^zh-(tw|hk|mo|hant)/i.test(c)?'zh-Hant':/^zh/i.test(c)?'zh-Hans':c;
+  let n=l;try{n=new Intl.DisplayNames([id],{type:'language'}).of(id)||l}catch{}
+  return LANG[l]=n[0].toLocaleUpperCase(c)+n.slice(1);
+}
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const me=Math.random().toString(36).slice(2);
 let S,full=false;
@@ -127,22 +148,38 @@ const shotScreen=(d,r)=>scrOf(d,r).id.replace(/-half/,'-open');
 const keyOf=(p,d=dev(),r=v.r,l=v.l,t=v.t)=>[p,shotScreen(d,r),l,t].join('.');
 const shot=(...a)=>S.shots[keyOf(...a)];
 const src=(k,old)=>`/shots/${encodeURIComponent(k)}${old?'.before':''}.webp?${S.shots[k].at}`;
-const px=n=>`${Math.max(1,Math.round(n))} pt`;
-const lang=l=>zh&&LANG[l]||l.toUpperCase();
+const px=n=>`${Math.max(1,Math.round(n))} pt`,wrong=o=>o.kind==='split'?o.out?T.out(o.text):o.text:o.kind?T[o.kind]:px(o.px);
 const textName=t=>+t===1?T.normal:S.texts.length>2?`${t}×`:T.big;
 const poseName=d=>T[d.id.split('-').pop()]||d.name;
 const groupName=g=>{const l=S.devices.filter(d=>d.group===g);return l.length>1||l[0].id!==g?g[0].toUpperCase()+g.slice(1):l[0].name};
 const devName=d=>d.id===d.group?d.name:`${groupName(d.group)} ${poseName(d)}`;
 function tidy(){
   const pick=(x,all)=>all.includes(x)?x:all[0];
+  v.m=pick(v.m,S.langs.length>1?['all','langs','one']:['all','one']);
   v.p=pick(v.p,S.pages.map(p=>p.id));v.d=dev().id;v.l=pick(v.l,S.langs);v.t=pick(v.t,S.texts.map(String));if(!dev().turned)v.r='';
 }
 function set(o){
   const was={...v};
-  if(v.m==='all'&&!o.m&&!o.f)o={f:'l' in o?v.f:'all',...o};
+  if(v.m==='all'&&!o.m&&!o.f)o={f:'all',...o};
   Object.assign(v,o);tidy();full=false;
-  if(v.m==='one'){v.last=v.p;liveSync(was)}else if(was.m==='one')liveRest();
-  draw();
+  if(v.m!=='all')v.last=v.p;
+  if(v.m==='one')liveSync(was);else if(was.m==='one')liveRest();
+  want();draw();
+}
+
+// ---------------------------------------------------------------- pictures, when somebody looks
+const inView=()=>v.m==='langs'?S.langs.map(l=>keyOf(v.p,dev(),v.r,l)):S.pages.map(p=>keyOf(p.id));
+const usual=()=>{const out=[];for(const l of S.langs)for(const d of S.devices)for(const r of d.turned?['','1']:[''])for(const t of S.texts)for(const p of S.pages)out.push(keyOf(p.id,d,r,l,String(t)));return out};
+const soon=new Set();
+function take(keys,rest){
+  keys.forEach(k=>soon.add(k));S.progress=S.progress||[0,keys.length];if(rest)S.rest=true;
+  fetch('/api/sheet'+(rest?'?rest=1':''),{method:'POST',body:JSON.stringify(keys)});
+}
+// Only what was never drawn: an older picture is shown as it is, marked as old.
+function want(){
+  if(v.m==='one'||v.f!=='all'&&v.m==='all')return;
+  const keys=inView().filter(k=>!S.shots[k]&&!S.failed.has(k));
+  if(keys.length)take(keys);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -156,7 +193,7 @@ function draw(){
   const {last,...keep}=v;history.replaceState(0,'','#'+new URLSearchParams(keep));
   document.title=S.name;
   const d=dev(),mix=v.m==='all'&&v.f!=='all',groups=[...new Set(S.devices.map(x=>x.group))],s=scrOf(d,v.r);
-  $('mode').children[0].textContent=T.all;$('mode').children[1].textContent=T.one;
+  [...$('mode').children].forEach(b=>{b.textContent=T[b.dataset.v];b.hidden=b.dataset.v==='langs'&&S.langs.length<2});
   $('mode').onclick=e=>e.target.dataset.v&&set({m:e.target.dataset.v});press($('mode'),v.m);
   $('devs').hidden=groups.length<2;$('devs').style.visibility=mix?'hidden':'';
   $('devs').replaceChildren(...groups.map(g=>{const l=S.devices.filter(x=>x.group===g),x=l.at(-1),b=el('button'),i=el('i',l.length>1?'fold':''),k=Math.min(.031,27/x.screen.h);
@@ -165,43 +202,67 @@ function draw(){
   const wide=d.screen.w>d.screen.h;
   seg('turn',d.turned?[[wide?'1':'',T.up],[wide?'':'1',T.side]]:[],v.r,k=>set({r:k}),mix);
   seg('text',S.texts.map(t=>[String(t),textName(t)]),v.t,k=>set({t:k}),mix);
-  seg('lang',S.langs.map(l=>[l,lang(l)]),v.l,k=>set({l:k}),mix);
-  $('all').hidden=v.m!=='all';$('one').hidden=v.m!=='one';
-  v.m==='all'?drawAll(s):drawOne(d,s);
+  seg('lang',S.langs.map(l=>[l,lang(l)]),mix?'':v.l,k=>set({l:k}),v.m==='langs');
+  for(const b of $('lang').children){const n=S.pages.filter(p=>S.shots[keyOf(p.id,d,v.r,b.dataset.v)]?.over).length;const ok=S.pages.every(p=>S.shots[keyOf(p.id,d,v.r,b.dataset.v)]?.at>S.codeAt);b.lang=b.dataset.v;b.querySelector('sup')?.remove();if(n||ok)b.append(el('sup',n?'':'ok',n||'✓'))}
+  $('all').hidden=v.m!=='all';$('one').hidden=v.m==='all';$('side').hidden=v.m!=='langs';$('stage').hidden=v.m!=='one';
+  v.m==='all'?drawAll(s):v.m==='langs'?drawLangs(s):drawOne(d,s);
 }
 function boxOf(o,g){
   const b=el('i','box'),[x,y,w,h]=o.rect;
   b.style.cssText=`left:${x/g.w*100}%;top:${y/g.h*100}%;width:${w/g.w*100}%;height:${h/g.h*100}%`;return b;
 }
 // What a bar covers is only circled when there is nothing else.
-const boxes=(l,g)=>{const s=l.filter(o=>!o.covered);return(s.length?s:l.slice(0,1)).map(o=>boxOf(o,g))};
+const boxes=(l,g)=>{const s=l.filter(o=>!o.covered&&!o.out);return(s.length?s:l.filter(o=>!o.out).slice(0,1)).map(o=>boxOf(o,g))};
 const findDev=id=>{for(const d of S.devices){if(d.crease)continue;if(d.screen.id===id)return{d,r:''};if(d.turned?.id===id)return{d,r:'1'}}};
 const title=p=>S.pages.find(x=>x.id===p)?.title||p;
+// How old the pictures in view are, and the two ways to get more.
+function status(view,keys,note){
+  const d=new Date(Math.max(0,...view.map(x=>x.at))),old=view.some(x=>x.at<S.codeAt);
+  const stamp=(d.toDateString()===new Date().toDateString()?'':`${d.getMonth()+1}-${d.getDate()} `)+d.toTimeString().slice(0,5);
+  if(S.progress){
+    const n=S.progress[1]-S.progress[0],w=S.app==='queued'||S.app==='compiling'?T[S.app]:T.shooting(...S.progress);
+    const out=[el('span','when',S.rest?`${w}, ${T.about(Math.round(n*S.pace/60000))}`:w)];
+    if(S.rest){const b=el('button','btn',T.stop);b.onclick=()=>fetch('/api/stop',{method:'POST'});out.push(b)}
+    return out;
+  }
+  const out=[el('span','when',note||(!view.length?T.none:old?T.old:T.taken(stamp)))];
+  const others=usual().filter(k=>!keys.includes(k)&&!(S.shots[k]?.at>S.codeAt));
+  if(others.length){const b=el('button','btn',T.others(others.length,T.about(Math.round(others.length*S.pace/60000))));b.onclick=()=>{take(others,true);draw()};out.push(b)}
+  if(keys.length){const b=el('button','btn',view.length?T.shoot(keys.length):T.first);b.onclick=()=>{take(keys);draw()};out.push(b)}
+  return out;
+}
+function tile(k,g,h,cap,sub,go,last){
+  const t=el('button','tile'+(last?' last':'')),x=S.shots[k],b=el('span','shot'+(x?'':S.progress&&soon.has(k)?' none soon':' none')),c=el('span','cap');t.style.width=g.w/g.h*h+'px';b.style.height=h+'px';
+  if(x){const i=new Image();i.src=src(k);i.alt='';b.append(i);if(x.over)b.append(...boxes(x.over,g))}
+  c.append(...cap);t.append(b,c);if(sub)t.append(el('span','at',sub));t.onclick=()=>set({m:'one',...go});return t;
+}
+function tag(x,...where){const t=el('span','tag'),n=wrong(x.over[0]);if(where.length)t.append(el('i','',where.join(' ').replace('iPhone SE','SE')));t.append(el('u','',n));t.title=[...where,T[x.over[0].kind],x.over[0].text||n].filter(Boolean).join(' ');return t}
+// One page in every language, large enough to read.
+function drawLangs(s){
+  drawNav();
+  const keys=inView(),W=$('side').clientWidth-64,min=s.w>s.h?400:228,n=Math.max(1,Math.min(S.langs.length,Math.floor((W+24)/(min+24)))),w=Math.min((W-24*(n-1))/n-.1,s.w);
+  $('bar').replaceChildren(el('h2','',title(v.p)),...status(keys.map(k=>S.shots[k]).filter(Boolean),keys));
+  $('row').replaceChildren(...S.langs.map((l,i)=>{const x=S.shots[keys[i]],cap=[el('span','',lang(l))];cap[0].lang=l;
+    if(S.failed.has(keys[i]))cap.push(el('em','',T.failed));else if(x?.over)cap.push(tag(x));else if(x?.before)cap.push(el('em','',T.changed));
+    return tile(keys[i],s,w*s.h/s.w,cap,'',{l})}));
+}
 function drawAll(s){
   const d0=dev();
   const all=Object.entries(S.shots).map(([k,x])=>({k,...x,...findDev(x.screen)})).filter(x=>x.d&&S.pages.some(p=>p.id===x.page));
   const worst=l=>Math.max(...l.map(x=>x.over?.[0].px||0)),perPage=f=>S.pages.map(p=>all.filter(x=>x.page===p.id&&f(x))).filter(l=>l.length);
-  const badPages=perPage(x=>x.over).map(l=>l.sort((a,b)=>b.over[0].px-a.over[0].px)).sort((a,b)=>worst(b)-worst(a)),freshPages=perPage(x=>x.before);
+  const badPages=perPage(x=>x.over).map(l=>l.sort((a,b)=>(b.over[0].px||0)-(a.over[0].px||0))).sort((a,b)=>worst(b)-worst(a)),freshPages=perPage(x=>x.before);
   const bad=badPages.flat(),fresh=freshPages.flat();
-  const at=Math.max(0,...all.map(x=>x.at)),oldest=Math.min(...all.map(x=>x.at)),stale=S.codeAt>oldest;
+  const oldest=Math.min(...all.map(x=>x.at)),stale=S.codeAt>oldest;
   if((v.f==='over'&&!bad.length)||(v.f==='new'&&!fresh.length))v.f='all';
   // Old pictures cannot say that nothing changed.
   const chip=(k,n,c,hot,unsure)=>{const b=el('button',hot&&c?'hot':'',n);if(c||!unsure)b.append(el('b','',c));b.setAttribute('aria-pressed',v.f===k);b.disabled=!c;b.onclick=()=>set({f:k});return b};
-  const C=[chip('all',T.every,S.pages.length),chip('over',T.over,badPages.length,1),chip('new',T.changed,freshPages.length,0,stale)];
+  const C=[chip('all',T.every,S.pages.length),chip('over',S.langs.length>1?T.overAll:T.over,bad.length,1),chip('new',T.changed,fresh.length,0,stale)];
   if(S.devices.length>1)C.splice(1,0,el('span','',T.devices));
-  const d=new Date(at);
-  const stamp=(d.toDateString()===new Date().toDateString()?'':`${d.getMonth()+1}-${d.getDate()} `)+d.toTimeString().slice(0,5);
-  // Talks about the pictures in view; the others only count when these are fine.
-  const view=v.f==='over'?bad:v.f==='new'?fresh:S.pages.map(p=>shot(p.id)).filter(Boolean),old=l=>l.filter(x=>x.at<S.codeAt).length;
-  const w=el('span','when',S.progress?T.shooting(...S.progress):!at?T.none:old(view)?T.old:old(all)?T.rest(old(all)):T.taken(stamp));C.push(w);
-  if(!S.progress){const b=el('button','btn',at?T.shoot:T.first);b.onclick=()=>{S.progress=[0,'…'];draw();fetch('/api/sheet',{method:'POST'})};C.push(b)}
+  // Nothing found says little while most pictures are missing.
+  const need=usual(),looked=need.filter(k=>S.shots[k]?.at>S.codeAt).length,mix=v.f!=='all';
+  C.push(...status(v.f==='over'?bad:v.f==='new'?fresh:S.pages.map(p=>shot(p.id)).filter(Boolean),mix?[]:inView(),mix&&need.length>S.pages.length?T.seen(looked,need.length):''));
   $('chips').replaceChildren(...C);
   const G=$('grid'),W=$('all').clientWidth-64,H=$('all').clientHeight-92;
-  const tile=(k,g,h,cap,sub,go,last)=>{
-    const t=el('button','tile'+(last?' last':'')),x=S.shots[k],b=el('span','shot'+(x?'':' none')),c=el('span','cap');t.style.width=g.w/g.h*h+'px';b.style.height=h+'px';
-    if(x){const i=new Image();i.src=src(k);i.alt='';b.append(i);if(x.over)b.append(...boxes(x.over,g))}
-    c.append(...cap);t.append(b,c);if(sub)t.append(el('span','at',sub));t.onclick=()=>set({m:'one',...go});return t};
-  const tag=(x,...where)=>{const t=el('span','tag'),n=px(x.over[0].px);if(where.length)t.append(el('i','',where.join(' ').replace('iPhone SE','SE')));t.append(el('u','',n));t.title=[...where,n].join(' ');return t};
   const where=x=>[...(S.devices.length>1?[devName(x.d)+(x.r?` ${x.d.screen.w>x.d.screen.h?T.up:T.side}`:'')]:[]),...(S.texts.length>1&&x.text!==1?[textName(x.text)]:[]),...(S.langs.length>1?[lang(x.lang)]:[])];
   if(v.f!=='all'){
     const L=v.f==='over'?bad:fresh,sizes=L.map(x=>scrOf(x.d,x.r)),sum=sizes.reduce((a,g)=>a+g.w/g.h,0),one=Math.min(520,H-60,(W-40*(L.length-1)-2)/sum),h=one>300?one:Math.max(260,Math.min(400,(H-26)/2-48));
@@ -217,18 +278,24 @@ function drawAll(s){
   G.style.columnGap=Math.max(28,Math.min(56,(W-best.c*h*s.w/s.h)/Math.max(1,best.c-1)))-.1+'px';
   G.replaceChildren(...S.pages.map(p=>{
     const k=keyOf(p.id),x=S.shots[k],cap=[el('span','',p.title)];
-    // It fits here, but not everywhere: say where.
-    const off=!x?.over&&badPages.find(l=>l[0].page===p.id)?.[0];
+    // It fits here, but not on every device: say where. The language bar counts the rest.
+    const off=!x?.over&&bad.find(b=>b.page===p.id&&b.lang===v.l);
     if(S.failed.has(k))cap.push(el('em','',T.failed));
     else if(x?.over)cap.push(tag(x));
     else if(off)cap.push(tag(off,...where(off).filter(w=>w!==devName(d0)&&w!==lang(v.l))));
     else if(x?.before)cap.push(el('em','',T.changed));
     return tile(k,s,h,cap,'',{p:p.id},v.last===p.id)}));
 }
-function drawOne(d,g){
-  $('nav').replaceChildren(...S.pages.map(p=>{const b=el('button'),x=shot(p.id);b.append(el('span','',p.title));if(x?.over)b.append(el('b','',px(x.over[0].px)));else if(x?.before)b.append(el('em','',T.changed));
+function drawNav(){
+  $('nav').replaceChildren(...S.pages.map(p=>{const b=el('button'),x=shot(p.id),all=v.m==='langs';b.append(el('span','',p.title));
+    const bad=all?S.langs.filter(l=>S.shots[keyOf(p.id,dev(),v.r,l)]?.over):[];
+    if(bad.length){const t=el('b','',bad.length);t.title=bad.map(lang).join(', ');b.append(t)}
+    else if(!all&&x?.over)b.append(el('b','',x.over[0].kind?T[x.over[0].kind]:wrong(x.over[0])));else if(!all&&x?.before)b.append(el('em','',T.changed));
     b.setAttribute('aria-current',p.id===v.p);b.onclick=()=>set({p:p.id});return b}));
   $('nav').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+}
+function drawOne(d,g){
+  drawNav();
   const H=$('hold').getBoundingClientRect(),b=d.bezel,fit=Math.min(1,(H.width-64)/(g.w+2*b),(H.height-36)/(g.h+2*b)),z=full?1:fit,q=n=>n*z+'px',R=v.r?[3,0,1,2].map(i=>d.radius[i]):d.radius;
   $('hold').classList.toggle('full',full);
   $('dev').style.cssText=`width:${q(g.w+2*b)};height:${q(g.h+2*b)};border-radius:${R.map(r=>q(r+b)).join(' ')}`;
@@ -245,7 +312,7 @@ function drawOne(d,g){
   if(live.note){const n=el('div','note',live.note.text);if(live.note.button){const b=el('button','btn',live.note.button);b.onclick=()=>{live.note=null;liveStart()};n.append(b)}s.append(n)}
   else if(live.now!==v.p)s.append(waiting());
   const f=$('foot');f.replaceChildren();
-  if(over?.length)f.append(el('span','tag',`${T.over} ${px(over[0].px)}`));
+  if(over?.length)f.append(el('span','tag',over[0].kind?`${T[over[0].kind]} ${wrong({...over[0],kind:'split'})}`:`${T.over} ${px(over[0].px)}`));
   f.append(el('span','',`${g.w} × ${g.h}`));
   if(fit<.995){const b=el('button','btn',`${Math.round(z*100)}%`);b.title=T.zoom;b.onclick=()=>{full=!full;draw()};f.append(b)}
   if(x?.before){const b=el('button','btn',T.before),on=o=>()=>s.classList.toggle('before',o);b.onpointerdown=on(true);b.onpointerup=b.onpointerleave=b.onpointercancel=on(false);f.append(b)}
@@ -307,7 +374,7 @@ let hidden;document.addEventListener('visibilitychange',()=>{
 
 // ---------------------------------------------------------------- keys and news
 function keys(k){
-  if(v.m!=='one')return;const i=S.pages.findIndex(p=>p.id===v.p),n=S.pages.length;
+  if(v.m==='all')return;const i=S.pages.findIndex(p=>p.id===v.p),n=S.pages.length;
   if(k==='Escape')set({m:'all'});
   if(k==='ArrowDown'||k==='ArrowRight')set({p:S.pages[(i+1)%n].id});
   if(k==='ArrowUp'||k==='ArrowLeft')set({p:S.pages[(i+n-1)%n].id});
@@ -324,7 +391,7 @@ sharp();
 addEventListener('hashchange',()=>S&&set(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))));
 const awake=()=>{if(!document.hidden)fetch('/api/awake?mode='+v.m,{method:'POST'}).catch(()=>{})};setInterval(awake,60000);
 async function refresh(){S=await fetch('/api/state').then(r=>r.json());
-  S.failed=new Set(Object.keys(S.shots).filter(k=>S.shots[k].failed));S.failed.forEach(k=>delete S.shots[k]);if(!S.pages.length)return;tidy();draw()}
+  S.failed=new Set(Object.keys(S.shots).filter(k=>S.shots[k].failed));S.failed.forEach(k=>delete S.shots[k]);if(!S.progress)soon.clear();if(!S.pages.length)return;tidy();draw()}
 function listen(){
   const e=new EventSource('/api/events');
   e.onopen=async()=>{$('lost').hidden=true;await refresh();if(live.note?.text===T.off&&v.m==='one'&&!document.hidden){live.note=null;liveStart()}};
@@ -335,9 +402,10 @@ function listen(){
     if(m.state==='off'&&live.frame)liveDrop({text:T.off,button:T.go});
     if(m.redraw)say({do:'redraw'});
     if(m.failed)toast(m.failed);
-    if(m.progress&&S){S.progress=m.progress;if(v.m==='all')draw()}else refresh()};
+    if(m.shot&&S){soon.delete(m.shot);delete S.shots[m.shot];S.failed.delete(m.shot);if(m.is.failed)S.failed.add(m.shot);else S.shots[m.shot]=m.is;if(v.m!=='one')draw();return}
+    if(m.progress&&S){S.progress=m.progress;S.rest=m.rest;if(v.m!=='one')draw()}else refresh()};
 }
-(async()=>{awake();await refresh();listen();if(S.pages.length&&v.m==='one')set({})})();
+(async()=>{awake();await refresh();listen();if(S.pages.length&&(v.m==='one'||S.app==='ready'))set({f:v.f})})();
 </script>
 </body>
 </html>

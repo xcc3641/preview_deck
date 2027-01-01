@@ -6,6 +6,7 @@ import 'args.dart';
 import 'browser.dart';
 import 'config.dart';
 import 'flutter_app.dart';
+import 'jobs.dart';
 import 'shots.dart';
 import 'words.dart';
 
@@ -45,7 +46,9 @@ class Daemon {
   Combo? _at;
   var _seen = <Item>[];
 
-  final _agent = _Turn(), _sheets = _Turn(), _boots = _Turn();
+  final _agent = _Turn(), _boots = _Turn();
+  final _jobs = Jobs();
+  Future<void>? _drawing;
   final _listeners = <HttpResponse>{};
   String? _liveOwner;
   var _collage = '';
@@ -186,7 +189,14 @@ class Daemon {
         return _json(res, null);
       case 'POST /api/sheet':
         _lastPerson = _clock.elapsed;
-        unawaited(_sheet(_usual(), (_) {}).then((_) {}, onError: (Object e) => _tell({'failed': '$e'})));
+        // The page names the pictures it wants, in the order it shows them.
+        final usual = {for (final c in _usual()) c.key: c};
+        final wanted = (jsonDecode(await utf8.decodeStream(r)) as List).map((k) => usual[k]).nonNulls;
+        final job = r.uri.queryParameters['rest'] == '1' ? For.rest : For.view;
+        unawaited(_draw(job, wanted).then((_) {}, onError: (Object e) => _tell({'failed': '$e'})));
+        return _json(res, null);
+      case 'POST /api/stop':
+        _jobs.drop(For.rest);
         return _json(res, null);
     }
     res.statusCode = 404;
@@ -252,6 +262,8 @@ class Daemon {
       },
       'codeAt': codeTime(project),
       'progress': _progress == null ? null : [_progress!.done, _progress!.of],
+      'rest': _jobs.now?.who == For.rest,
+      'pace': _shots.pace,
     };
   }
 
@@ -396,7 +408,8 @@ class Daemon {
     'App: ${_app.state.name}',
     'Pages: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}',
     if (_states.isNotEmpty) 'States for --set: ${_states.join(', ')}',
-    'Usual: ${deviceIds(project.devices)}; ${project.langs.join(', ')}; text ${project.texts.map(number).join(', ')}. Other devices: ${deviceIds(project.known.where((d) => !project.devices.contains(d)))}',
+    'Languages for --lang: ${project.langs.first} (default)${project.langs.skip(1).map((l) => ', $l').join()}',
+    'Usual: ${deviceIds(project.devices)}; text ${project.texts.map(number).join(', ')}. Other devices: ${deviceIds(project.known.where((d) => !project.devices.contains(d)))}',
     if (_at != null && _tab != null) 'Open: ${_title()}',
   ].join('\n');
 
@@ -449,17 +462,21 @@ class Daemon {
 
   /// What is wrong on the page right now, or nothing.
   Future<List<String>> _trouble(BrowserTab tab) async => [
-    for (final o in (await _ask(tab, 'pdeck.over()') as List).cast<Map<Object?, Object?>>())
-      'Does not fit: ${number((o['px']! as num).toDouble())} px too much at the ${o['side']}, ${o['at']}',
+    for (final o in (await _ask(tab, 'pdeck.over()') as List).cast<Map<Object?, Object?>>()) wrong(o),
     for (final e in (await _ask(tab, 'pdeck.errors()') as List).take(4)) 'Error: $e',
   ];
 
   Future<void> _act(String command, Args a, void Function(String) say) async {
     if (command == 'open') return _open(a, say);
-    if (!const {'see', 'tap', 'type', 'drag', 'scroll', 'shot', 'reload'}.contains(command)) {
+    if (!const {'see', 'tap', 'type', 'drag', 'scroll', 'shot', 'reload', 'lang'}.contains(command)) {
       throw DeckError('Unknown command "$command". Run `pdeck` for the list.');
     }
     if (command == 'reload') return _reload(a, say);
+    if (command == 'lang' && a.words.isEmpty) {
+      return say(
+        'Have: ${project.langs.join(', ')}. ${_at == null ? 'The first one is the default.' : 'Open in ${_at!.lang}.'}',
+      );
+    }
     final tab = _tab;
     if (tab == null) {
       throw DeckError(
@@ -470,6 +487,17 @@ class Daemon {
     }
     switch (command) {
       case 'see':
+        await _look(tab);
+        say(_title());
+        say(describe(_seen));
+        (await _trouble(tab)).forEach(say);
+      case 'lang':
+        final c = _at!, now = Combo(c.page, c.screen, a.words.first, c.text, c.set);
+        if (!project.langs.contains(now.lang)) {
+          throw DeckError('No language "${now.lang}". Have: ${project.langs.join(', ')}');
+        }
+        await _ask(tab, 'pdeck.change(${jsonEncode(jsonEncode(now.params))})');
+        _at = now;
         await _look(tab);
         say(_title());
         say(describe(_seen));
@@ -649,7 +677,7 @@ class Daemon {
     _checkStates(a.set);
     final combos = [
       for (final p in pages)
-        for (final l in a.values['lang'] ?? project.langs)
+        for (final l in a.langs(project))
           for (final t in a.texts(project.texts))
             for (final d in a.devices(project))
               for (final s
@@ -657,7 +685,7 @@ class Daemon {
                 Combo(p, s, l, t, a.set),
     ];
     final t = Stopwatch()..start();
-    final bad = await _sheet(combos, say);
+    final bad = await _draw(For.command, combos);
     final got = combos.where((c) => !_shots.failed(c.key)).toList();
     say('${got.length} pictures in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}');
     bad.forEach(say);
@@ -668,85 +696,66 @@ class Daemon {
       '${over.isEmpty ? 'Nothing overflows there.' : 'Does not fit:'}',
     );
     for (final c in over) {
-      final o = (_shots.shots[c.key]!['over']! as List).first as Map;
-      say(
-        '  ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}: ${number((o['px'] as num).toDouble())} px at the ${o['side']}, ${o['at']}',
-      );
+      for (final o in _shots.shots[c.key]!['over']! as List) {
+        say('  ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}: ${wrong(o as Map)}');
+      }
     }
     return bad.isEmpty;
   }
 
   /// Takes the pictures; returns what went wrong, one line each.
-  Future<List<String>> _sheet(List<Combo> combos, void Function(String) say) => _sheets(() async {
-    await _up(_note, quiet: true);
-    if (combos.isEmpty) combos = _usual();
-    final bad = <String>[], commit = commitOf(root);
-    void step(int n) {
-      _progress = (done: n, of: combos.length);
-      _tell({
-        'progress': [n, combos.length],
-      });
-    }
+  Future<List<String>> _draw(For who, Iterable<Combo> combos) {
+    final job = _jobs.add(Job(who, combos));
+    void go() => _drawing ??= _drawAll().whenComplete(() {
+      _drawing = null;
+      // Something was asked for while the last one was being put away.
+      if (!_jobs.isEmpty) go();
+    });
+    go();
+    return job.end;
+  }
 
+  Future<void> _drawAll() async {
     BrowserTab? tab, judge;
     final changed = <String>{};
     try {
-      step(0);
+      _step(_jobs.now);
+      await _up(_note, quiet: true);
       judge = await (await _chrome()).open('about:blank', 400, 400);
       await judge.eval(_judge);
-      for (final (i, c) in combos.indexed) {
-        for (var go = 1; go <= 2; go++) {
-          final t = Stopwatch()..start();
-          try {
-            if (tab == null) {
-              tab = await _load(
-                _browserPage(c.params),
-                c.screen.w,
-                c.screen.h,
-                before: _standStill(project.clock),
+      final commit = commitOf(root);
+      while (!_jobs.isEmpty) {
+        final job = _jobs.now!;
+        final c = job.todo.first;
+        // Somebody more urgent may have had it drawn in the meantime.
+        final at = _shots.shots[c.key]?['at'] as int? ?? 0;
+        if (at < job.asked) {
+          _step(job);
+          for (var go = 1; go <= 2; go++) {
+            try {
+              tab = await _take(c, tab, judge, commit, changed);
+              break;
+            } on DeckError catch (e) {
+              if (_quitting) rethrow;
+              await tab?.close().catchError((_) {});
+              tab = null;
+              if (go == 1) continue;
+              _shots.fail(c);
+              job.bad.add(
+                'No picture of ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}, tried twice: $e',
               );
-            } else {
-              await tab.resize(c.screen.w, c.screen.h);
             }
-            await tab.eval('__again()');
-            final said = await _ask(tab, 'pdeck.open(${jsonEncode(jsonEncode(c.params))})');
-            if (said != '') throw DeckError('$said');
-            final over = await _ask(tab, 'pdeck.over()') as List;
-            final image = await tab.shot();
-            final taken = t.elapsedMilliseconds;
-            // Parts that move by themselves are remembered from earlier runs and
-            // looked for again only when a difference is left over.
-            var moves = _shots.shots[c.key]?['moves'] as List? ?? const [];
-            var watched = false;
-            await _shots.put(c, image, over, commit, (a, b) async {
-              final pair = '"${base64Encode(a)}","${base64Encode(b)}"';
-              Future<bool> same() async => await judge!.eval('same($pair,${jsonEncode(moves)})') == true;
-              if (await same()) return true;
-              // Once a page has really changed, its other sizes need no second look.
-              if (watched || changed.contains(c.page)) return false;
-              watched = true;
-              final more = jsonEncode([base64Encode(image), ...await _watch(tab!, c)]);
-              moves = {...moves, ...await judge!.eval('moving($more)') as List}.toList();
-              if (await same()) return true;
-              changed.add(c.page);
-              return false;
-            });
-            _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
-            if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
-            break;
-          } on DeckError catch (e) {
-            if (_quitting) rethrow;
-            await tab?.close().catchError((_) {});
-            tab = null;
-            if (go == 1) continue;
-            _shots.fail(c);
-            bad.add(
-              'No picture of ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}, tried twice: $e',
-            );
           }
         }
-        step(i + 1);
+        job.todo.remove(c);
+        _tell({
+          'shot': c.key,
+          'is': {...?_shots.shots[c.key]}..remove('moves'),
+        });
+        if (job.todo.isEmpty) _jobs.finish(job);
       }
+    } catch (e) {
+      _jobs.fail(e);
     } finally {
       _shots.save();
       _progress = null;
@@ -754,8 +763,67 @@ class Daemon {
       await judge?.close().catchError((_) {});
       _tell({'pictures': true});
     }
-    return bad;
-  });
+  }
+
+  void _step(Job? job) {
+    if (job == null) return;
+    _progress = (done: job.done, of: job.of);
+    _tell({
+      'progress': [job.done, job.of],
+      'rest': job.who == For.rest,
+    });
+  }
+
+  /// Takes one picture in [tab], or in a new one, which it returns.
+  Future<BrowserTab> _take(
+    Combo c,
+    BrowserTab? tab,
+    BrowserTab judge,
+    String commit,
+    Set<String> changed,
+  ) async {
+    final t = Stopwatch()..start();
+    if (tab == null) {
+      tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h, before: _standStill(project.clock));
+    } else {
+      await tab.resize(c.screen.w, c.screen.h);
+    }
+    final page = tab;
+    await page.eval('__again()');
+    final open = 'pdeck.open(${jsonEncode(jsonEncode(c.params))})';
+    var said = await _ask(page, open);
+    // A font still on its way would leave boxes for letters, once per new letter.
+    for (var n = 0; n < 2 && said == '' && await page.eval('__fonts()') == true; n++) {
+      _note('${c.key}: waited for fonts');
+      await page.eval('__again()');
+      said = await _ask(page, open);
+    }
+    if (said != '') throw DeckError('$said');
+    final over = await _ask(page, 'pdeck.over()') as List;
+    final image = await page.shot();
+    final taken = t.elapsedMilliseconds;
+    // Parts that move by themselves are remembered from earlier runs and
+    // looked for again only when a difference is left over.
+    var moves = _shots.shots[c.key]?['moves'] as List? ?? const [];
+    var watched = false;
+    await _shots.put(c, image, over, commit, (a, b) async {
+      final pair = '"${base64Encode(a)}","${base64Encode(b)}"';
+      Future<bool> same() async => await judge.eval('same($pair,${jsonEncode(moves)})') == true;
+      if (await same()) return true;
+      // Once a page has really changed, its other sizes need no second look.
+      if (watched || changed.contains(c.page)) return false;
+      watched = true;
+      final more = jsonEncode([base64Encode(image), ...await _watch(page, c)]);
+      moves = {...moves, ...await judge.eval('moving($more)') as List}.toList();
+      if (await same()) return true;
+      changed.add(c.page);
+      return false;
+    });
+    _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
+    _shots.shots[c.key]!['ms'] = t.elapsedMilliseconds;
+    if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
+    return page;
+  }
 
   /// More pictures of the same page: opened again with other dice, then a moment later.
   Future<List<String>> _watch(BrowserTab tab, Combo c) async {
@@ -775,19 +843,28 @@ class Daemon {
   /// One image with every picture of this run, for an agent that wants to look once.
   Future<String> _together(List<Combo> combos) async {
     final rows = <String, List<Combo>>{};
-    final wide = combos.map((c) => c.screen.id).toSet().length > 1;
+    int kinds(String Function(Combo c) of) => combos.map(of).toSet().length;
+    final sizes = kinds((c) => c.screen.id) > 1, langs = kinds((c) => c.lang) > 1;
+    // Sizes of a page belong side by side, and so do its languages.
+    final wide = sizes || (langs && kinds((c) => c.page) > 1);
     for (final c in combos) {
-      (rows[wide ? '${c.page} ${c.lang} ${number(c.text)}' : ''] ??= []).add(c);
+      (rows[!wide ? '' : [c.page, if (sizes) c.lang, number(c.text)].join(' ')] ??= []).add(c);
     }
     final tall = rows.length == 1 && combos.length <= 8 ? 560 : 330;
     // Only what differs between the pictures: a long label would widen its column.
-    final langs = combos.map((c) => c.lang).toSet().length > 1;
-    String label(Combo c) => [c.page, if (wide) c.screen.id, if (langs) c.lang].join(' · ');
+    String label(Combo c) => [c.page, if (sizes) c.screen.id, if (langs) c.lang].join(' · ');
+    // All languages of one page make two even rows.
+    final first = combos.first.screen, half = langs && combos.length > 4 && combos.length <= 8;
+    final room = wide
+        ? 'none'
+        : half
+        ? '${((combos.length + 1) ~/ 2) * (tall * first.w / first.h + 20)}px'
+        : '1700px';
     final html = StringBuffer(
-      '<style>body{margin:24px;background:#f4f4f2;font:13px -apple-system,sans-serif;color:#26282c;width:max-content;max-width:${wide ? 'none' : '1700px'}}'
+      '<style>body{margin:24px;background:#f4f4f2;font:13px -apple-system,sans-serif;color:#26282c;width:max-content;max-width:$room}'
       'div{display:flex;flex-wrap:${wide ? 'nowrap' : 'wrap'};gap:20px;margin-bottom:22px}figure{margin:0;position:relative}'
       'img{display:block;height:${tall}px;border-radius:10px}i{position:absolute;border:2px solid #d9532c;border-radius:4px;box-sizing:border-box}'
-      'p{margin:0;border-radius:10px;background:#e6e6e2;display:grid;place-items:center}figcaption{padding-top:6px;white-space:nowrap}b{color:#d9532c}</style>',
+      'p{margin:0;border-radius:10px;background:#e6e6e2;display:grid;place-items:center}figcaption{padding-top:6px;white-space:nowrap}b{display:block;color:#d9532c}</style>',
     );
     for (final row in rows.values) {
       html.write('<div>');
@@ -802,13 +879,18 @@ class Daemon {
         }
         final over = (s['over'] as List?)?.first as Map?;
         html.write('<figure><img src="${url}shots/${Uri.encodeComponent(c.key)}.webp?${s['at']}">');
-        if (over?['rect'] case [final num x, final num y, final num w, final num h]) {
+        if (over?['rect'] case [
+          final num x,
+          final num y,
+          final num w,
+          final num h,
+        ] when over?['out'] == null) {
           final k = tall / c.screen.h;
           html.write('<i style="left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${h * k}px"></i>');
         }
         html.write(
           '<figcaption>${label(c)}${c.text == 1 ? '' : ' · ${number(c.text)}x'}'
-          '${over == null ? '' : ' <b>${number((over['px'] as num).toDouble())} px</b>'}</figcaption></figure>',
+          '${over == null ? '' : ' <b>${mark(over)}</b>'}</figcaption></figure>',
         );
       }
       html.write('</div>');
@@ -846,7 +928,9 @@ String _standStill(String clock) =>
     '''
 (()=>{const t=Date.parse(${jsonEncode(clock)}),D=Date;let s=7;
 window.Date=class extends D{constructor(...a){a.length?super(...a):super(t)}static now(){return t}};
-Math.random=()=>(s=s*16807%2147483647)/2147483647;window.__again=(n=0)=>{s=7+n*1000}})()''';
+Math.random=()=>(s=s*16807%2147483647)/2147483647;window.__again=(n=0)=>{s=7+n*1000};
+const f=window.fetch,w=new Set();window.fetch=(...a)=>{const r=f(...a);if(/fonts\\.gstatic|\\.(woff2?|[ot]tf)\\b/.test(a[0]?.url??a[0])){w.add(r);r.catch(()=>{}).finally(()=>w.delete(r))}return r};
+window.__fonts=async()=>{if(!w.size)return false;await Promise.race([Promise.allSettled([...w]),new Promise(r=>setTimeout(r,5000))]);await new Promise(r=>setTimeout(r,200));return true}})()''';
 
 /// Pictures count as the same when hardly any pixel differs clearly outside
 /// the blocks known to move: animations and random content.

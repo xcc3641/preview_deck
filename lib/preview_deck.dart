@@ -165,10 +165,17 @@ class _Bridge {
 
   /// Applies device, text size or language to the running app, state kept.
   Future<String> _change(Map<String, Object?> p) async {
-    final lang = p['lang'] as String;
-    if (lang != _params.value['lang']) await app.setLang?.call(lang);
+    final lang = p['lang'] as String, other = lang != _params.value['lang'];
+    if (other) await app.setLang?.call(lang);
     _params.value = p;
+    // As after a hot reload: texts that were looked up without listening change too.
+    if (other) await _binding.reassembleApplication();
+    final fonts = _fontChanges;
     await _settle();
+    if (_fontChanges != fonts) {
+      await _binding.reassembleApplication();
+      await _settle(800);
+    }
     return '';
   }
 
@@ -281,7 +288,111 @@ class _Bridge {
     for (final l in [found, covered]) {
       l.sort((a, b) => (b['px']! as double).compareTo(a['px']! as double));
     }
-    return found + covered;
+    final texts = _badTexts();
+    return [
+      ...found,
+      ...texts.where((o) => o['out'] == null),
+      ...covered,
+      ...texts.where((o) => o['out'] != null),
+    ];
+  }
+
+  static final _word = RegExp(r'[\p{Script=Latin}\p{Script=Cyrillic}\p{M}]{2,}', unicode: true);
+
+  /// Two things no layout reports: a word broken in the middle because its line
+  /// is too short, and a line of text that disappears under the edge of a button. Broken
+  /// words are found further down the page too, marked `out`.
+  List<Map<String, Object>> _badTexts() {
+    final found = <Map<String, Object>>[];
+    _walk((ro) {
+      if (ro is! RenderParagraph || !ro.hasSize || ro.size.isEmpty) return;
+      final text = ro.text.toPlainText();
+      if (text.trim().isEmpty || text.length > 4000) return;
+      if (!_onTop(ro)) return;
+      final seen = _visible(ro), m = ro.getTransformTo(null);
+      List<Rect> lines(int from, int to) {
+        final all = <Rect>[];
+        for (final b in ro.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to))) {
+          final r = b.toRect();
+          if (r.width <= 0) continue;
+          final same = all.isNotEmpty && r.top < all.last.center.dy && r.bottom > all.last.center.dy;
+          same ? all.last = all.last.expandToInclude(r) : all.add(r);
+        }
+        return all;
+      }
+
+      void add(String kind, String what, Rect tight, {bool out = false}) {
+        final r = tight.inflate(4);
+        found.add({
+          'kind': kind,
+          'text': what,
+          'rect': [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+          'at': _source(ro),
+          if (out) 'out': true,
+        });
+      }
+
+      final all = lines(0, text.length);
+      if (all.length > 1) {
+        for (final w in _word.allMatches(text)) {
+          final parts = lines(w.start, w.end);
+          if (parts.length < 2) continue;
+          final r = MatrixUtils.transformRect(m, parts.reduce((a, b) => a.expandToInclude(b)));
+          var at = w.start + 1;
+          while (lines(w.start, at + 1).length < 2) {
+            at++;
+          }
+          add(
+            'split',
+            '${text.substring(w.start, at)}/${text.substring(at, w.end)}',
+            r,
+            out: !r.overlaps(seen),
+          );
+        }
+      }
+      if (seen.width <= 0 || seen.height <= 0) return;
+      for (final line in all) {
+        final r = MatrixUtils.transformRect(m, line);
+        final cut = r.bottom - seen.bottom;
+        if (cut > r.height * .15 && cut < r.height * .85) {
+          // A list that ends in the middle of a line is normal, unless a button
+          // starts right there: then it looks as if the button lies on the text.
+          final at = Offset(r.left + r.width * .2, seen.bottom + 3);
+          if (_buttonOver(ro, at) case final b? when (b.top - seen.bottom).abs() < 3) {
+            add('under', _clean(text), r);
+            break;
+          }
+        }
+        if (r.intersect(seen).height < r.height * .9) continue;
+        final button = [.2, .5, .8]
+            .expand(
+              (x) => [.25, .75].map((y) => _buttonOver(ro, r.topLeft + Offset(r.width * x, r.height * y))),
+            )
+            .nonNulls
+            .firstOrNull;
+        if (button == null) continue;
+        bool across(double y) => y > r.top + r.height * .15 && y < r.bottom - r.height * .15;
+        if (across(button.top) || across(button.bottom)) {
+          add('under', _clean(text), r);
+          break;
+        }
+      }
+    });
+    return found;
+  }
+
+  /// The button that is drawn over [ro] at this point. Bars as wide as the
+  /// screen do not count: a list is meant to go under them.
+  Rect? _buttonOver(RenderObject ro, Offset at) {
+    final hits = _hits(at);
+    if (hits.any((t) => _isInside(t, ro))) return null;
+    for (RenderObject? t = hits.firstOrNull; t != null; t = t.parent) {
+      if (t is! RenderSemanticsGestureHandler || t.onTap == null) continue;
+      if (_isInside(ro, t)) return null;
+      final r = _rectOf(t);
+      return r.width < _screen.width - 8 ? r : null;
+    }
+    return null;
   }
 
   /// `file.dart:12` of the nearest widget written in the app.

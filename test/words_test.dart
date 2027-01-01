@@ -42,6 +42,15 @@ void main() {
     );
   });
 
+  test('wrong names the fault, the words and the place', () {
+    const cut = {'kind': 'split', 'text': 'Wasserzeichen', 'at': 'table.dart:12', 'out': true};
+    expect(wrong(cut), 'Broken in the middle, off screen: "Wasserzeichen", table.dart:12');
+    expect(mark(cut), 'cut word');
+    const over = {'px': 3.0, 'side': 'right', 'at': 'bar.dart:4'};
+    expect(wrong(over), 'Does not fit: 3.0 px too much at the right, bar.dart:4');
+    expect(mark(over), '3.0 px');
+  });
+
   test('difference tells changes only', () {
     expect(difference(_all, _all), 'No name or text changed.');
     const before = [Item(0, 'slider', 'Strength', value: '55%')];

@@ -17,10 +17,12 @@ pdeck tap "<name>"            part of a name is enough; "<name>#2" for the secon
 pdeck type "<field>" "<text>"
 pdeck drag "<name>" <dx> [<dy>]
 pdeck scroll <dy>             px; 400 goes down the page, -400 back up
+pdeck lang [de]               the open page in another language, state kept; alone: what there is
 pdeck reload [--full]         show changed code, keep the page; --full starts over
 pdeck shot [file.png]         picture of the open page
-pdeck sheet [page ...] [--device all] [--lang zh,de] [--text 1,1.5]
-                           pictures of all pages, one file to look at, and what does not fit
+pdeck sheet [page ...] [--device all] [--lang de,ja] [--text 1,1.5]
+                           pictures of all pages, one file to look at, and what does not fit;
+                           --lang all compares every language, best with one page
 pdeck status | down
 pdeck init | sync | check [build folder]   set up an app, refresh its copied bridge file,
                            prove that main.dart does not contain preview code''';

@@ -86,6 +86,12 @@ class ShotStore {
     };
   }
 
+  /// How long one picture takes on this computer, in ms.
+  int get pace {
+    final all = [for (final s in shots.values) ?(s['ms'] as int?)];
+    return all.isEmpty ? 2500 : all.reduce((a, b) => a + b) ~/ all.length;
+  }
+
   /// Keeps the old picture out of sight: it would pass for a new one.
   void fail(Combo c) =>
       shots[c.key] = {...?shots[c.key], ...c.toJson(), 'at': 0, 'failed': true}..remove('over');

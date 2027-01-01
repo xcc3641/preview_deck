@@ -72,6 +72,20 @@ String describe(List<Item> items) {
   return lines.join('\n');
 }
 
+/// One thing the app found wrong on a page, see `_over` in the bridge.
+String wrong(Map<Object?, Object?> o) => switch (o['kind']) {
+  'split' => 'Broken in the middle${o['out'] == true ? ', off screen' : ''}: "${o['text']}", ${o['at']}',
+  'under' => 'Under a button: "${_short('${o['text']}')}", ${o['at']}',
+  _ => 'Does not fit: ${o['px']} px too much at the ${o['side']}, ${o['at']}',
+};
+
+/// The same in two words, for below a picture.
+String mark(Map<Object?, Object?> o) => switch (o['kind']) {
+  'split' => 'cut word',
+  'under' => 'covered',
+  _ => '${o['px']} px',
+};
+
 /// What an action did to the screen.
 String difference(List<Item> before, List<Item> after) {
   final a = before.where((i) => !i.behind).map(show).toList(),

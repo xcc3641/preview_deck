@@ -37,6 +37,13 @@ void main() {
     expect(() => Args(['--device', 'nokia']).devices(p), throwsA(isA<DeckError>()));
   });
 
+  test('only the first language is drawn unless others are asked for', () {
+    final p = ProjectConfig.parse('langs: [zh, de, ja]', '/x');
+    expect(Args([]).langs(p), ['zh']);
+    expect(Args(['--lang', 'de,ja']).langs(p), ['de', 'ja']);
+    expect(Args(['--lang', 'all']).langs(p), ['zh', 'de', 'ja']);
+  });
+
   group('before pictures', () {
     late Directory dir;
     late ShotStore store;

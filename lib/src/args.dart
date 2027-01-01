@@ -47,6 +47,13 @@ class Args {
       double.tryParse(t) ?? (throw DeckError('--text wants a number such as 1.5, got "$t"')),
   ];
 
+  /// The first language unless others are named; `all` is every one the app has.
+  List<String> langs(ProjectConfig p) => switch (values['lang']) {
+    null => [p.langs.first],
+    final l when l.contains('all') => p.langs,
+    final l => l,
+  };
+
   /// Any known device may be named, switched on in the config or not.
   List<Device> devices(ProjectConfig p) {
     final wanted = values['device'];
