@@ -55,7 +55,7 @@ header .gap{flex:1;min-width:8px}
 #bar.on{opacity:.7}
 
 main{position:relative;flex:1;min-height:0}
-#list{position:absolute;z-index:2;inset:0 auto 0 0;width:calc(var(--list) + 24px);padding:8px 0 24px 24px;overflow:auto;scrollbar-width:none}
+#list{position:absolute;z-index:2;inset:0 auto 0 0;width:calc(var(--list) + 26px);padding:8px 2px 24px 24px;overflow:auto;scrollbar-width:none}
 #list .btn{display:flex;width:100%;justify-content:space-between;text-align:left;margin-bottom:2px}
 #list .btn span:first-child{overflow:hidden;text-overflow:ellipsis}
 #list .btn[aria-pressed=true]{font-weight:600}
@@ -65,14 +65,17 @@ main{position:relative;flex:1;min-height:0}
 /* A little above the middle, where the eye expects it. */
 #all::before{content:"";flex:2}#all::after{content:"";flex:3}
 #all.listed{left:calc(var(--list) + 24px);padding-left:32px}
-#grid{display:grid;justify-content:center;align-content:start;flex:none}
+#grid{display:grid;justify-content:center;align-content:start;flex:none;transition:opacity .2s}
+/* What is shown is from before whatever went wrong. */
+#all.past #grid{opacity:.7}
 #grid.mixed{display:flex;flex-wrap:wrap;justify-content:center}
 .tile{min-width:0}
 .cap{display:flex;flex-direction:column;justify-content:flex-end;padding:0 2px 8px}
 .cap div{display:flex;align-items:baseline;gap:8px;min-width:0}
 .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cap small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:none;font-size:12px;line-height:16px;color:var(--hot);white-space:nowrap}
+.tag{margin-left:auto;display:inline-flex;align-items:baseline;gap:5px;flex:none;font-size:12px;line-height:16px;color:var(--hot);white-space:nowrap}
+.tag .dot{align-self:center}
 button.tag:hover{text-decoration:underline;text-underline-offset:3px}
 .tag.calm{color:var(--sub)}
 .shot{position:relative;display:block;width:100%;overflow:hidden;background:var(--blank);color:var(--sub);font-size:12px;box-shadow:0 0 0 1px var(--line),var(--shade);transition:box-shadow .15s}
@@ -87,29 +90,41 @@ button.tag:hover{text-decoration:underline;text-underline-offset:3px}
 
 /* One picture, large, or the running app in its place. */
 #stage{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column}
-#hold{flex:1;min-height:0;display:grid;place-items:safe center;overflow:hidden;padding:8px 24px 0}
+#hold{flex:1;min-height:0;display:grid;place-items:safe center;padding:8px 24px 0}
 #hold.full{overflow:auto;padding:24px}
 #dev{position:relative;flex:none;background:var(--bezel);box-shadow:var(--shade)}
 #scr{position:absolute;overflow:hidden;background:var(--blank)}
-#scr iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:var(--blank)}
+#scr iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+/* A scaled app can end half a pixel early. What shows there is the frame. */
+#scr.has{background:var(--bezel)}
 #still{transition:opacity .18s}
 #still.gone{opacity:0}
+/* Not to be tapped yet. */
+#still.wait{opacity:.6;transition-delay:.35s}
 .looking #scr{cursor:pointer}
 #scr .box{animation:find .4s var(--ease)}
 @keyframes find{from{opacity:0;transform:scale(1.12)}}
 #cam{position:absolute;background:#101113;border-radius:99px;pointer-events:none}
 #crease{position:absolute;inset:0;pointer-events:none}
-#chip{position:absolute;z-index:1;left:50%;bottom:28px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:32px;max-width:calc(100% - 24px);padding:0 14px;border-radius:16px;background:var(--raise);color:var(--ink);font-size:13px;white-space:nowrap;box-shadow:0 0 0 1px var(--line),var(--float);animation:late .2s .35s both}
+#chip{position:absolute;z-index:1;left:calc(50% + var(--side,0px)/2);bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:32px;max-width:calc(100% - 24px);padding:0 12px;border-radius:8px;background:var(--raise);color:var(--ink);font-size:13px;white-space:nowrap;box-shadow:0 0 0 1px var(--line),var(--float);animation:late .2s .35s both}
 #chip:disabled{cursor:default}
-main>#chip{bottom:auto;top:calc(50% - 16px)}
+main>#chip,#scr>#chip{left:50%;bottom:auto;top:calc(50% - 16px)}
+#stage:has(>#chip) #foot{visibility:hidden}
 @keyframes late{from{opacity:0}}
 .spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--line);border-top-color:var(--ink);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
-#foot{flex:none;min-height:64px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center;gap:6px 16px;padding:8px 24px}
-#foot .tag{margin:0;font-size:14px;line-height:20px;min-width:0;user-select:text}
-#foot .tag span{overflow:hidden;text-overflow:ellipsis}
+/* As wide as the phone: what it is on its left edge, what to do next on its right. */
+#foot{flex:none;align-self:center;height:64px;max-width:calc(100% - 32px);display:flex;align-items:center;gap:12px}
+#foot div{flex:1;min-width:0;display:flex;flex-direction:column}
+#foot p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
+#foot p.hot{display:flex;align-items:center;font-size:12px;line-height:16px}
+#foot p.hot .dot{margin-right:6px}
+#foot p.hot span{overflow:hidden;text-overflow:ellipsis}
+#foot p.hot small{flex:none}
+#foot p small{margin-left:8px}
 .seg{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--well)}
 .seg .btn{height:28px;padding:0 10px}
+#back{position:absolute;z-index:1;left:24px;top:8px;padding:0 12px 0 6px;gap:2px}
 .turn{position:absolute;top:calc(50% - 52px);height:40px;width:40px;border-radius:20px}
 
 /* What floats: menus, the key table, notices. */
@@ -130,7 +145,7 @@ kbd{font:inherit;font-size:12px;line-height:18px;min-width:20px;text-align:cente
 #help .row span{flex:1}
 #note{position:absolute;z-index:4;left:50%;bottom:24px;transform:translateX(-50%);width:min(560px,calc(100% - 48px));padding:16px;border-radius:14px;background:var(--raise);box-shadow:0 0 0 1px var(--line),var(--float);animation:late .2s both}
 #note.mid{bottom:auto;top:46%;transform:translate(-50%,-50%)}
-#note h2{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;font-weight:600}
+#note h2{font-size:14px;line-height:20px;font-weight:600}
 #note pre,#note p{margin-top:6px;color:var(--sub);user-select:text}
 #note pre{font:12px/18px ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:162px;overflow:auto}
 #note div{display:flex;gap:8px;margin-top:14px}
@@ -141,7 +156,7 @@ kbd{font:inherit;font-size:12px;line-height:18px;min-width:20px;text-align:cente
 ::view-transition-group(*){animation-duration:.24s;animation-timing-function:var(--ease)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.spin{border-top-color:var(--sub)}}
-@media(max-width:860px){header{padding:0 16px}#all{padding-left:16px;padding-right:16px}#all.listed{left:0;padding-left:16px}}
+@media(max-width:860px){header{padding:0 16px}#all{padding-left:16px;padding-right:16px}#all.listed{left:0;padding-left:16px}#back{left:8px}}
 @media(max-width:680px){.wide{display:none!important}header .btn{padding:0 8px}}
 </style>
 </head>
@@ -162,6 +177,7 @@ kbd{font:inherit;font-size:12px;line-height:18px;min-width:20px;text-align:cente
   <section id="all" tabindex="-1"><div id="grid"></div></section>
   <section id="stage" hidden>
     <div id="hold"><div id="dev"><div id="scr"><img id="still" alt="" hidden><i id="crease" hidden></i></div><div id="cam"></div></div></div>
+    <button class="btn" id="back"></button>
     <button class="btn icon turn" id="prev"></button><button class="btn icon turn" id="next"></button>
     <div id="foot"></div>
   </section>
@@ -174,10 +190,10 @@ kbd{font:inherit;font-size:12px;line-height:18px;min-width:20px;text-align:cente
 <script>
 const zh=navigator.language.startsWith('zh');if(zh)document.documentElement.lang='zh-CN';
 const T=zh?{
-  all:'总览',langs:'语言',one:'使用',issues:'有问题',changed:'改过',normal:'标准字号',big:'大字',up:'竖着',side:'横着',closed:'合上',half:'半折',open:'展开',
+  all:'总览',langs:'语言',one:'使用',issues:'有问题',places:n=>`${n} 处`,changed:'改过',normal:'标准字号',big:'大字',up:'竖着',side:'横着',closed:'合上',half:'半折',open:'展开',
   split:'断词',under:'被压住',over:'放不下',long:{split:t=>`一个词被拆成两行：${t}`,under:t=>`被按钮压住：${t}`,right:n=>`右边放不下，超出 ${n}`,bottom:n=>`下面放不下，超出 ${n}`},out:'（屏外）',
-  now:'现在',before:'改前',use:'使用',none:'还没有图',take:'出图',failed:'没拍成',again:'再拍一次',
-  old:'代码改过，图是旧的',retake:'重出',shooting:(a,b)=>`出图 ${a} / ${b}`,stop:'停',seen:(a,b)=>`查过 ${a} / ${b} 张`,rest:'查完其余',
+  back:'返回',now:'现在',before:'改前',use:'使用',none:'还没有图',take:'出图',failed:'没拍成',again:'再拍一次',
+  old:'代码改过，图是旧的',retake:'重出',shooting:(a,b)=>`已出图 ${a} / ${b}`,taking:'出图中',stop:'停',seen:(a,b)=>`查过 ${a} / ${b} 张`,rest:'查完其余',
   reshoot:n=>n>1?`重出这 ${n} 张`:'重出这张',others:n=>`出齐其余 ${n} 张`,about:m=>m<1?'不到 1 分钟':`约 ${m} 分钟`,taken:t=>`图拍于 ${t}`,
   real:'原大',fit:'适合窗口',copy:'复制打开这页的命令',copied:'已复制  ',keys:'快捷键',
   queued:'排队等别的编译',compiling:'编译中',load:'载入 App',page:'打开这一页',start:'准备中',secs:(n,of)=>of>n?`${n} / 约 ${of} 秒`:`${n} 秒`,redo:'点这里重来',
@@ -186,10 +202,10 @@ const T=zh?{
   broken:'编译没过',stale:'新代码有错，显示的还是旧的',mem:'内存不够，没有启动',stuck:'没能启动',close:'知道了',copyIt:'复制',
   help:[['1  2  3','总览、语言、使用'],['←  →','上一张、下一张'],['↵','看大图，再按进去用'],['Esc','返回'],['N','下一处问题'],['L','下一种语言'],['Z','原大、适合窗口'],['?','这张表']]
 }:{
-  all:'Overview',langs:'Languages',one:'Use',issues:'Issues',changed:'Changed',normal:'Normal text',big:'Large text',up:'Upright',side:'Sideways',closed:'closed',half:'half open',open:'open',
+  all:'Overview',langs:'Languages',one:'Use',issues:'Issues',places:n=>`${n} places`,changed:'Changed',normal:'Normal text',big:'Large text',up:'Upright',side:'Sideways',closed:'closed',half:'half open',open:'open',
   split:'cut word',under:'covered',over:'does not fit',long:{split:t=>`A word is cut in two: ${t}`,under:t=>`Covered by a button: ${t}`,right:n=>`${n} too wide`,bottom:n=>`${n} too tall`},out:' (off screen)',
-  now:'Now',before:'Before',use:'Use',none:'No picture yet',take:'Take it',failed:'No picture',again:'Try again',
-  old:'Code changed, pictures are older',retake:'Retake',shooting:(a,b)=>`Picture ${a} of ${b}`,stop:'Stop',seen:(a,b)=>`${a} of ${b} checked`,rest:'Check the rest',
+  back:'Back',now:'Now',before:'Before',use:'Use',none:'No picture yet',take:'Take it',failed:'No picture',again:'Try again',
+  old:'Code changed, pictures are older',retake:'Retake',shooting:(a,b)=>`${a} of ${b} pictures`,taking:'Taking the picture',stop:'Stop',seen:(a,b)=>`${a} of ${b} checked`,rest:'Check the rest',
   reshoot:n=>n>1?`Retake these ${n}`:'Retake this',others:n=>`Take the other ${n}`,about:m=>m<1?'under a minute':`about ${m} min`,taken:t=>`Taken ${t}`,
   real:'Actual size',fit:'Fit the window',copy:'Copy the command for this page',copied:'Copied  ',keys:'Keys',
   queued:'Waiting for another build',compiling:'Compiling',load:'Loading the app',page:'Opening this page',start:'Getting ready',secs:(n,of)=>of>n?`${n} of about ${of} s`:`${n} s`,redo:'click to start over',
@@ -324,6 +340,7 @@ function draw(){
   $('stage').hidden=!big;$('all').inert=!!big;$('all').classList.toggle('listed',v.m==='langs');
   if(boot)drawBoot();else if(v.m!=='one')drawAll();
   if(big)drawStage();
+  $('all').classList.toggle('past',!boot&&!!notice());
   drawChip(boot);drawNote();
   $('top').classList.toggle('over',!big&&$('all').scrollTop>2);
 }
@@ -359,7 +376,7 @@ function say(){
   const line=(t,b,go)=>[el('span','num',t),...b?[btn('line',b,go)]:[]];
   if(S.progress){
     const building=S.app==='queued'||S.app==='compiling';
-    return line(building?phase(S.app):T.shooting(Math.min(S.progress[0]+1,S.progress[1]),S.progress[1]),S.rest?T.stop:'',()=>post('stop'));
+    return line(building?phase(S.app):T.shooting(...S.progress),S.rest?T.stop:'',()=>post('stop'));
   }
   if(v.m==='one')return[];
   const keys=inView();
@@ -426,8 +443,8 @@ function boxOf(o,g){
 // What a bar covers is only circled when there is nothing else.
 const boxes=(l,g)=>{const s=(l||[]).filter(o=>!o.covered&&!o.out);return(s.length?s:(l||[]).filter(o=>!o.out).slice(0,1)).map(o=>boxOf(o,g))};
 const combo=c=>({p:c.p,d:c.d,r:c.r,l:c.l,t:c.t});
-function tagOf(o,where,go){
-  const b=el(go?'button':'span','tag');b.append(el('i','dot'),el('span','',[...where,short(o)].join(' ')));b.title=[...where,long(o),o.at].filter(Boolean).join('  ');if(go)b.onclick=go;return b;
+function tagOf(o,where,text,go){
+  const b=el('button','tag');b.append(el('i','dot'),el('span','',text));b.title=[...where,long(o),o.at].filter(Boolean).join('  ');b.onclick=go;return b;
 }
 const whereOf=c=>[...S.langs.length>1?[lang(c.l)]:[],...S.devices.length>1?[devName(dev(c.d))+(c.r?` ${turnName(dev(c.d),c.r)}`:'')]:[],...S.texts.length>1&&+c.t!==1?[textName(c.t)]:[]];
 function drawAll(){
@@ -447,9 +464,10 @@ function drawAll(){
     t.classList.toggle('soon',!x&&soon.has(k));t.classList.toggle('was',!roomy&&!mixed&&last===c.p);
     t.shot.setAttribute('aria-label',t.name.textContent);t.shot.onclick=()=>set({...combo(c),z:'1'},true);
     t.line.querySelector('.tag')?.remove();
-    // It fits here, but not on every device: say where, and lead there.
-    const off=!x?.over&&!roomy&&!mixed&&findings().over.find(b=>b.p===c.p&&b.l===v.l),o=x?.over||off&&off.x.over;
-    if(o)t.line.append(tagOf(o[0],off?whereOf(off).filter(w=>w!==lang(v.l)):[],()=>set({...combo(off||c),z:'1'},true)));
+    // It fits here, but not in every language or on every device: say where, and lead there.
+    const off=x?.over||roomy||mixed?[]:findings().over.filter(b=>b.p===c.p),bad=off[0]||c,o=x?.over||off[0]?.x.over;
+    if(o){const where=off[0]?whereOf(bad).filter(w=>w!==lang(v.l)):[];
+      t.line.append(tagOf(o[0],where,!off[0]?short(o[0]):off.length>1?T.places(off.length):where[0],()=>set({...combo(bad),z:'1'},true)))}
     else if(x?.before&&!mixed)t.line.append(el('span','tag calm',T.changed));
     const mark=()=>{t.shot.querySelectorAll('.box').forEach(b=>b.remove());t.shot.append(...boxes(x?.over,g))};
     t.shot.querySelector('.why')?.remove();
@@ -480,7 +498,7 @@ function drawStage(){
   S0.classList.toggle('looking',look);
   // Centred in the window, unless the list would be in the way.
   const Lw=look||narrow.matches?0:parseInt(getComputedStyle(document.body).getPropertyValue('--list'))+24,W=S0.clientWidth,room=S0.clientHeight-64-16;
-  const wish=Math.min(1,room/(g.h+2*b))*(g.w+2*b),side=W-2*Lw-48>=wish?0:Lw;S0.style.paddingLeft=side+'px';
+  const wish=Math.min(1,room/(g.h+2*b))*(g.w+2*b),side=W-2*Lw-48>=wish?0:Lw;S0.style.paddingLeft=side+'px';S0.style.setProperty('--side',side+'px');
   fit=Math.min(1,(W-side-(look?144:48))/(g.w+2*b),room/(g.h+2*b));
   const z=full?1:fit,q=n=>n*z+'px',R=v.r?[3,0,1,2].map(i=>d.radius[i]):d.radius;
   H.classList.toggle('full',full);
@@ -491,17 +509,19 @@ function drawStage(){
   $('crease').style.background=`linear-gradient(${a},transparent 48%,rgba(0,0,0,.45) calc(50% - 1px),rgba(255,255,255,.34) calc(50% - 1px),rgba(255,255,255,.34) 50%,rgba(0,0,0,.45) 50%,transparent 52%)`;
   if(live.frame){live.frame.style.cssText=`width:${g.w}px;height:${g.h}px;transform:scale(${z})`;live.frame.style.visibility=look?'hidden':'';live.frame.inert=look}
   const running=!look&&live.now===v.p;
-  still(x?src(k,before&&x.before):'');$('still').classList.toggle('gone',running&&!before);
+  still(x?src(k,before&&x.before):'');$('still').classList.toggle('gone',running&&!before);$('still').classList.toggle('wait',!look&&!running);s.classList.toggle('has',!!x||running);
   const over=before?null:running?live.over:x?.over,sig=JSON.stringify([over,k]);
   if(s.dataset.over!==sig){s.dataset.over=sig;s.querySelectorAll('.box').forEach(b=>b.remove());s.append(...boxes(over,g))}
   s.onclick=look?()=>set({m:'one',z:'',f:'all'},true):null;
   // Below it: what this is, what is wrong with it, and the one thing to do next.
-  const f=$('foot'),out=[];
-  if(look){const n=el('span','',v.m==='langs'||v.f!=='all'?'':title(v.p));if(!n.textContent){n.append(title(v.p));if(whereOf(v).length)n.append(' ',el('small','',whereOf(v).join(' · ')))}out.push(n)}
-  if(over?.length){const t=el('span','tag');t.append(el('i','dot'),el('span','',long(over[0])+(over.length>1?`  +${over.length-1}`:'')));if(over[0].at)t.append(el('small','',over[0].at));t.title=over.map(o=>`${long(o)}  ${o.at||''}`).join('\n');out.push(t)}
+  const f=$('foot'),out=[],text=el('div');out.push(text);
+  f.style.width=Math.max((g.w+2*b)*fit,x?.before?420:340)+'px';
+  if(look){const n=el('p','',title(v.p)),w=v.m==='langs'||v.f!=='all'?whereOf(v).join(' · '):'';if(w)n.append(el('small','',w));text.append(n)}
+  if(over?.length){const t=el('p','hot');t.append(el('i','dot'),el('span','',long(over[0])+(over.length>1?`  +${over.length-1}`:'')));if(over[0].at)t.append(el('small','',over[0].at));t.title=over.map(o=>`${long(o)}  ${o.at||''}`).join('\n');text.append(t)}
   if(x?.before){const t=el('span','seg');t.append(...[[false,T.now],[true,T.before]].map(([o,n])=>{const b=btn('',n,()=>{before=o;draw()});b.setAttribute('aria-pressed',before===o);return b}));out.push(t)}
   if(look){const b=btn('solid',T.use,s.onclick);b.title='↵';out.push(b)}
   f.replaceChildren(...out);
+  const back=$('back');back.hidden=!look;if(!back.firstChild){back.innerHTML=ICON.left;back.append(el('span','',T.back));back.title='Esc';back.setAttribute('aria-label',T.back);back.onclick=up}
   const l=look?list():[],i=look?here(l):0;
   for(const [id,icon,n] of [['prev','left',-1],['next','right',1]]){const b=$(id);if(!b.firstChild)b.innerHTML=ICON[icon];b.hidden=!look||l.length<2;b.style.left=Math.max(12,Math.min(W-52,W/2-20+n*((g.w+2*b0)*fit/2+48)))+'px';b.onclick=()=>move(n);b.setAttribute('aria-label',n<0?'←':'→')}
   if(look&&l.length>1){const t=S.shots[keyOf(l[(i+1)%l.length])];if(t)new Image().src=src(keyOf(l[(i+1)%l.length]))}
@@ -550,7 +570,7 @@ function notice(){
 function drawNote(){
   const n=notice(),b=$('note'),sig=n?JSON.stringify(n):'';b.classList.toggle('mid',!S.pages.length);b.hidden=!n;
   if(b.dataset.is===sig)return;b.dataset.is=sig;if(!n)return;
-  const h=el('h2');h.append(el('i','dot'),n.head);b.replaceChildren(h);
+  const h=el('h2');h.append(n.head);b.replaceChildren(h);
   if(n.text)b.append(el('p','',n.text));if(n.pre||n.code)b.append(el('pre','',n.pre||n.code));
   const row=el('div');
   if(n.code)row.append(btn('solid',T.copyIt,()=>navigator.clipboard.writeText(n.code).then(()=>toast(T.copied+n.code))));
@@ -568,10 +588,10 @@ function phase(name){
   return[T[name],...n>2?[T.secs(n,name==='compiling'?+localStorage.compiled||0:0)]:[]].join(' · ');
 }
 function drawChip(boot){
-  const was=$('chip');let text='',go=null,spin=true,where=$('scr');
+  const was=$('chip');let text='',go=null,spin=true,where=$(v.z?'scr':'stage');
   if(notice()&&(boot||v.m!=='one'));
   else if(boot){where=$('main');text=phase(S.app==='ready'?'load':S.app==='off'?'start':S.app)}
-  else if(v.z){const k=keyOf(v);if(!S.shots[k]&&!S.progress){text=S.failed.has(k)?`${T.failed} · ${T.again}`:`${T.none} · ${T.take}`;spin=false;go=()=>take([k])}else if(!S.shots[k])text=S.app==='ready'||S.app==='off'?T.shooting(1,1).replace(/ ?\d.*$/,''):phase(S.app)}
+  else if(v.z){const k=keyOf(v);if(!S.shots[k]&&!S.progress){text=S.failed.has(k)?`${T.failed} · ${T.again}`:`${T.none} · ${T.take}`;spin=false;go=()=>take([k])}else if(!S.shots[k])text=S.app==='ready'||S.app==='off'?T.taking:phase(S.app)}
   else if(v.m==='one'&&live.now!==v.p){
     if(live.note){text=live.note;spin=false;go=()=>{live.note=null;liveStart()}}
     else{const name=!live.starting?'page':S.app==='off'?'start':S.app==='ready'?'load':S.app;text=phase(name);
