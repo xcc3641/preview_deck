@@ -12,6 +12,8 @@ void main() {
     expect([for (final d in p.devices) d.id], ['iphone']);
     expect(p.texts, [1]);
     expect(p.name, 'app');
+    expect(p.port, null);
+    expect(ProjectConfig.parse('port: 4420', '/x').port, 4420);
   });
 
   test('a group switches on all its poses; half folded gets no picture of its own', () {

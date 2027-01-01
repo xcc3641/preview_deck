@@ -94,6 +94,7 @@ devices:
   # - {id: pixel, name: Pixel, size: 412x915, safe: [24, 0, 24, 0]}
 langs: [en]           # the first one is the default
 text: [1]             # [1, 1.5] adds large text
+# port: 4420          # keeps the address the same when you preview several apps
 ```
 
 What is not listed is not shown, not drawn and costs no time. Any device can

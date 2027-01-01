@@ -64,7 +64,7 @@ class Daemon {
   Future<void> run() async {
     // A crash can leave our browser behind, and it would lock its profile.
     await Process.run('pkill', ['-f', '--', '--user-data-dir=$cache/browser']);
-    _server = await _bind(machine.port);
+    _server = await _bind(project.port ?? machine.port);
     final appPort = await _freePort(_server.port + 1);
     _app = FlutterApp(project, machine, appPort, _changed, _note);
     _pages = _remembered();

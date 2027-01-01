@@ -25,6 +25,7 @@ class ProjectConfig {
     this.langs = const ['en'],
     this.texts = const [1],
     this.bridge,
+    this.port,
     this.flutterArgs = const [],
     this.clock = '2026-01-15T09:41:00',
   }) : devices = devices ?? [builtIn.first],
@@ -42,6 +43,9 @@ class ProjectConfig {
 
   /// A copied bridge file, for apps that do not depend on the package.
   final String? bridge;
+
+  /// Where this app's page is, when several apps are previewed on one computer.
+  final int? port;
   final List<String> flutterArgs;
 
   /// Pictures are taken at this moment, so a date on screen is not a change.
@@ -87,6 +91,7 @@ class ProjectConfig {
         for (final t in y['text'] as List? ?? const [1]) (t as num).toDouble(),
       ],
       bridge: y['bridge'] as String?,
+      port: y['port'] as int?,
       flutterArgs: [for (final a in y['flutter_args'] as List? ?? const []) '$a'],
       clock: '${y['clock'] ?? '2026-01-15T09:41:00'}',
     );
