@@ -1,0 +1,26 @@
+name: preview_deck
+description: >-
+  See every page of a Flutter app at once, click through one live device, and
+  let coding agents drive the same UI by button name from one `pdeck` command.
+version: 0.1.0
+# repository: set this when the package gets a public home.
+topics: [preview, ui, devtools, web]
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  yaml: ^3.1.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  test: ^1.25.0
+
+executables:
+  pdeck:
+
+platforms:
+  web:

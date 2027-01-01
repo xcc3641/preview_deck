@@ -1,0 +1,17 @@
+name: preview_deck_example
+description: A three-page app set up for preview_deck.
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  preview_deck:
+    path: ../
+
+flutter:
+  uses-material-design: true

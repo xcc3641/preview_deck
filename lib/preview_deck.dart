@@ -1,0 +1,574 @@
+/// The app side of the `pdeck` command: registers the pages worth looking at and
+/// answers the tool's questions (what is on screen, where is this button, what
+/// does not fit). Web debug builds only. Keep it out of `main.dart`.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:ui' show CheckedState, Tristate;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// One page in the overview.
+class DeckPage {
+  /// [open] runs on a freshly started app, with a context below the navigator.
+  /// Set [wait] when the page is only worth looking at once the returned future
+  /// completes; not for sheets and routes, whose futures complete on closing.
+  const DeckPage(this.id, this.title, this.open, {this.wait = false});
+
+  final String id;
+  final String title;
+  final FutureOr<void> Function(BuildContext context) open;
+  final bool wait;
+}
+
+/// What an app tells the tool about itself.
+class PreviewDeck {
+  const PreviewDeck({
+    required this.pages,
+    required this.navigatorKey,
+    required this.app,
+    this.prepare,
+    this.setLang,
+    this.states = const {},
+  });
+
+  final List<DeckPage> pages;
+  final GlobalKey<NavigatorState> navigatorKey;
+
+  /// Builds the whole app, providers included. Called again on every restart.
+  final Widget Function() app;
+
+  /// Runs before every start, after browser storage was cleared. Reload caches
+  /// of that storage here, and skip first-run guides and launch popups.
+  final FutureOr<void> Function()? prepare;
+
+  final FutureOr<void> Function(String lang)? setLang;
+
+  /// Switches such as `{'pro': (v) => setPro(v == '1')}`, used as `--set pro=1`.
+  final Map<String, FutureOr<void> Function(String value)> states;
+
+  /// True when the page was opened by the `pdeck` tool.
+  static bool get on => kDebugMode && Uri.base.queryParameters.containsKey('pdeck');
+
+  /// Lets a mouse drag lists the way a finger does. Pass it to your `MaterialApp`.
+  static ScrollBehavior get scrollBehavior =>
+      const ScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet(), scrollbars: false);
+
+  Future<void> run() => _Bridge(this).run();
+}
+
+/// Marks a bundle that contains preview code; `pdeck check` searches for it.
+const _marker = 'preview_deck.bridge';
+
+class _Node {
+  _Node(this.kind, this.name, this.value, this.ro, {this.off = false, this.on = false});
+  final String kind, name, value;
+  final RenderObject ro;
+  final bool off, on;
+}
+
+class _Bridge {
+  _Bridge(this.app);
+
+  final PreviewDeck app;
+  final _shown = ValueNotifier<int?>(null);
+  final _params = ValueNotifier<Map<String, Object?>>(const {});
+  final _errors = <String>{};
+  var _nodes = <_Node>[];
+  var _starts = 0, _fontChanges = 0;
+  var _started = '';
+  Future<void> _queue = Future.value();
+
+  WidgetsBinding get _binding => WidgetsBinding.instance;
+  Size get _screen {
+    final v = _binding.platformDispatcher.views.first;
+    return v.physicalSize / v.devicePixelRatio;
+  }
+
+  Future<void> run() async {
+    _hookErrors();
+    PaintingBinding.instance.systemFonts.addListener(() => _fontChanges++);
+    runApp(ListenableBuilder(listenable: Listenable.merge([_shown, _params]), builder: _root));
+    _exports();
+    final failed = await _open(_decode(Uri.base.queryParameters['pdeck']!)).catchError((Object e) => '$e');
+    _started = failed.isEmpty ? 'ok' : failed;
+    if (_inFrame) _followParent();
+  }
+
+  Widget _root(BuildContext context, _) {
+    final pad = [
+      for (final v in _params.value['pad'] as List? ?? const [0, 0, 0, 0]) (v as num).toDouble(),
+    ];
+    final safe = EdgeInsets.fromLTRB(pad[3], pad[0], pad[1], pad[2]);
+    return MediaQuery(
+      data: MediaQueryData.fromView(View.of(context)).copyWith(
+        padding: safe,
+        viewPadding: safe,
+        textScaler: TextScaler.linear((_params.value['text'] as num? ?? 1).toDouble()),
+      ),
+      child: _shown.value == null
+          ? const SizedBox.expand()
+          : KeyedSubtree(key: ValueKey(_shown.value), child: app.app()),
+    );
+  }
+
+  // ---------------------------------------------------------------- start
+
+  /// Starts the app over and opens a page. One at a time.
+  Future<String> _open(Map<String, Object?> p) {
+    final done = _queue.then<String>((_) async {
+      final fonts = _fontChanges;
+      final failed = await _openNow(p);
+      // The browser fetches fonts for non-Latin text on first use. Flutter keeps
+      // the height it had guessed without them, which shows up as an overflow
+      // no phone has. Everything is in place the second time.
+      return failed.isEmpty && _fontChanges != fonts ? await _openNow(p) : failed;
+    });
+    _queue = done.then((_) {}, onError: (_) {});
+    return done;
+  }
+
+  Future<String> _openNow(Map<String, Object?> p) async {
+    final page = app.pages.where((e) => e.id == p['page']).firstOrNull;
+    if (page == null) return 'no such page';
+    // The empty frame in between matters: a navigator key that is still mounted
+    // would carry the old routes over into the new app.
+    _shown.value = null;
+    await _binding.endOfFrame;
+    _storage.clear();
+    _errors.clear();
+    _params.value = p;
+    await app.prepare?.call();
+    await app.setLang?.call(p['lang'] as String);
+    _shown.value = ++_starts;
+    await _binding.endOfFrame;
+    for (final MapEntry(:key, :value) in (p['set'] as Map? ?? const {}).entries) {
+      await app.states[key]?.call('$value');
+    }
+    await _binding.endOfFrame;
+    final ctx = app.navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return 'the app did not start: ${_errors.firstOrNull ?? 'no navigator'}';
+    final opened = Future.sync(() => page.open(ctx));
+    page.wait ? await opened.timeout(const Duration(seconds: 15)) : unawaited(opened);
+    await _settle();
+    return '';
+  }
+
+  /// Applies device, text size or language to the running app, state kept.
+  Future<String> _change(Map<String, Object?> p) async {
+    final lang = p['lang'] as String;
+    if (lang != _params.value['lang']) await app.setLang?.call(lang);
+    _params.value = p;
+    await _settle();
+    return '';
+  }
+
+  /// Waits until texts stop moving and pictures have arrived. Endless
+  /// animations never go idle, so "no frame scheduled" is no use here.
+  Future<void> _settle([int capMs = 2500]) async {
+    final clock = Stopwatch()..start();
+    var last = '', same = 0;
+    while (clock.elapsedMilliseconds < capMs && same < 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _binding.endOfFrame;
+      final now = _look() ?? '';
+      // A picture from a slow server should not hold everything up.
+      same = now == last && (now != '' || clock.elapsedMilliseconds > 1500) ? same + 1 : 0;
+      last = now;
+    }
+  }
+
+  /// A cheap fingerprint of the screen, or null while pictures are loading.
+  String? _look() {
+    final s = StringBuffer();
+    var loading = false;
+    _walk((ro) {
+      if (ro is RenderParagraph && ro.hasSize) {
+        final at = ro.localToGlobal(Offset.zero);
+        s.write('${ro.text.toPlainText()}@${at.dx.round()},${at.dy.round()};');
+      } else if (ro is RenderImage && ro.image == null && ro.hasSize && !ro.size.isEmpty) {
+        loading = true;
+      }
+    });
+    return loading ? null : s.toString();
+  }
+
+  // ---------------------------------------------------------------- render tree
+
+  /// Visits what is laid out and not switched off (offstage, fully transparent).
+  void _walk(void Function(RenderObject) visit) {
+    void go(RenderObject ro) {
+      visit(ro);
+      ro is RenderExcludeSemantics ? ro.visitChildren(go) : ro.visitChildrenForSemantics(go);
+    }
+
+    _binding.renderViews.forEach(go);
+  }
+
+  Rect _rectOf(RenderObject ro) => MatrixUtils.transformRect(ro.getTransformTo(null), ro.semanticBounds);
+
+  /// False for a page that has another one on top of it.
+  bool _onTop(RenderObject ro) {
+    if (ro.debugCreator case DebugCreator(:final element)) {
+      var route = ModalRoute.of(element);
+      while (route != null) {
+        if (!route.isCurrent) return false;
+        final nav = route.navigator?.context;
+        route = nav == null ? null : ModalRoute.of(nav);
+      }
+    }
+    return true;
+  }
+
+  /// Rows and columns whose children do not fit, largest first. Asked from the
+  /// layout itself: Flutter prints each overflow only once. What lies under a bar
+  /// comes last, as nobody sees it there.
+  List<Map<String, Object>> _over() {
+    final found = <Map<String, Object>>[], covered = <Map<String, Object>>[];
+    _walk((ro) {
+      if (ro is! RenderBox || !ro.toStringShort().endsWith('OVERFLOWING') || !_onTop(ro)) return;
+      var w = -ro.size.width, h = -ro.size.height;
+      if (ro is RenderFlex) {
+        var main = 0.0, n = 0;
+        ro.visitChildren((c) {
+          main += ro.direction == Axis.horizontal
+              ? (c as RenderBox).size.width
+              : (c as RenderBox).size.height;
+          n++;
+        });
+        main += ro.spacing * (n - 1);
+        ro.direction == Axis.horizontal ? w += main : h += main;
+      } else {
+        ro.visitChildren((c) {
+          w += (c as RenderBox).size.width;
+          h += c.size.height;
+        });
+      }
+      final r = _rectOf(ro).intersect(Offset.zero & _screen);
+      if (r.width <= 0 || r.height <= 0) return;
+      final seen = [
+        .25,
+        .5,
+        .75,
+      ].any((f) => _hits(Offset(r.left + r.width * f, r.center.dy)).any((t) => _isInside(t, ro)));
+      (seen ? found : covered).add({
+        'px': double.parse((w > h ? w : h).toStringAsFixed(1)),
+        'side': w > h ? 'right' : 'bottom',
+        'rect': [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+        'at': _source(ro),
+      });
+    });
+    for (final l in [found, covered]) {
+      l.sort((a, b) => (b['px']! as double).compareTo(a['px']! as double));
+    }
+    return found + covered;
+  }
+
+  /// `file.dart:12` of the nearest widget written in the app.
+  String _source(RenderObject ro) {
+    if (ro.debugCreator case DebugCreator(:final element)) {
+      var at = _created(element);
+      if (at == null) {
+        element.visitAncestorElements((e) => (at = _created(e)) == null);
+      }
+      return at ?? '';
+    }
+    return '';
+  }
+
+  String? _created(Element e) {
+    final json = e.toDiagnosticsNode().toJsonMap(
+      InspectorSerializationDelegate(service: WidgetInspectorService.instance),
+    );
+    if (json['creationLocation'] case {'file': final String file, 'line': final int line}) {
+      if (file.contains('packages/flutter/') || file.contains('/hosted/')) return null;
+      return '${file.split('/').last}:$line';
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- what is on screen
+
+  /// Reads the accessibility tree: it already knows names, values and states.
+  /// It is switched on only for this moment, so taps stay real touches.
+  Future<List<Object>> _items() async {
+    final handle = SemanticsBinding.instance.ensureSemantics();
+    await _binding.endOfFrame;
+    await _binding.endOfFrame;
+    final owners = <int, RenderObject>{}, texts = <RenderParagraph>[];
+    _walk((ro) {
+      final id = ro.debugSemantics?.id;
+      if (id != null) owners.putIfAbsent(id, () => ro);
+      if (ro is RenderParagraph) texts.add(ro);
+    });
+    _nodes = [];
+    void go(SemanticsNode node) {
+      final d = node.getSemanticsData(), ro = owners[node.id];
+      // A page under a sheet can stay readable; it still cannot be touched.
+      final n = ro == null ? null : _node(d, ro);
+      if (n != null && _onTop(ro!)) _nodes.add(n);
+      if (!node.mergeAllDescendantsIntoThisNode) {
+        node.debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder).forEach(go);
+      }
+    }
+
+    for (final v in _binding.renderViews) {
+      final root = v.owner?.semanticsOwner?.rootSemanticsNode;
+      if (root != null) go(root);
+    }
+    // Texts the tree leaves out are usually covered by a sheet or dialog. Keep
+    // them so a tap on one can say what is in the way.
+    final known = _nodes.map((n) => n.name).join('\n'), readable = RegExp(r'[\p{L}\p{N}]', unicode: true);
+    for (final ro in texts) {
+      final t = _clean(ro.text.toPlainText());
+      if (readable.hasMatch(t) && !known.contains(t)) _nodes.add(_Node('behind', t, '', ro));
+    }
+    handle.dispose();
+    await _binding.endOfFrame;
+    final screen = Offset.zero & _screen;
+    return [
+      for (final (i, n) in _nodes.indexed)
+        {
+          'id': i,
+          'kind': n.kind,
+          'name': n.name,
+          if (n.value.isNotEmpty) 'value': n.value,
+          if (n.off) 'off': true,
+          if (n.on) 'on': true,
+          if (!screen.overlaps(_rectOf(n.ro))) 'out': true,
+        },
+    ];
+  }
+
+  _Node? _node(SemanticsData d, RenderObject ro) {
+    final f = d.flagsCollection;
+    final drags =
+        d.hasAction(SemanticsAction.scrollLeft) ||
+        d.hasAction(SemanticsAction.scrollUp) ||
+        d.hasAction(SemanticsAction.scrollRight) ||
+        d.hasAction(SemanticsAction.scrollDown);
+    final kind = f.isTextField
+        ? 'field'
+        : f.isSlider || d.hasAction(SemanticsAction.increase)
+        ? 'slider'
+        : f.isButton || f.isLink || d.hasAction(SemanticsAction.tap)
+        ? 'button'
+        : drags && _ownDrag(ro)
+        ? 'drag'
+        : 'text';
+    var name = _clean([d.label, if (d.label.isEmpty) d.tooltip, if (d.label.isEmpty) d.hint].join(' '));
+    if (kind == 'text' && !RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(name)) return null;
+    if (name.isEmpty) name = '?${_source(ro)}';
+    if (ro.debugCreator case DebugCreator(
+      :final element,
+    ) when element.findAncestorWidgetOfExactType<ModalBarrier>() != null) {
+      // Flutter names it "Scrim", in the language of the app.
+      name = 'outside';
+    }
+    return _Node(
+      kind,
+      name,
+      _clean(d.value),
+      ro,
+      off: f.isEnabled == Tristate.isFalse,
+      on:
+          f.isSelected == Tristate.isTrue ||
+          f.isToggled == Tristate.isTrue ||
+          f.isChecked == CheckedState.isTrue,
+    );
+  }
+
+  /// Every list is draggable and has no name; only report the app's own ones.
+  bool _ownDrag(RenderObject ro) {
+    var own = false;
+    if (ro.debugCreator case DebugCreator(:final element)) {
+      element.visitAncestorElements((e) {
+        own = e.widget is GestureDetector;
+        return !own && e.widget is! Scrollable;
+      });
+    }
+    return own;
+  }
+
+  static String _clean(String s) => s.replaceAll(RegExp(r'[\s\u00AD\u200B\uFFFC]+'), ' ').trim();
+
+  /// Where to touch item [id], after scrolling it into view.
+  Future<Map<String, Object>> _point(int id) async {
+    final ro = id < _nodes.length ? _nodes[id].ro : null;
+    if (ro == null || !ro.attached) return {'error': 'gone'};
+    final screen = Offset.zero & _screen;
+    if (!screen.contains(_rectOf(ro).center)) {
+      ro.showOnScreen();
+      await _settle(800);
+      if (!ro.attached) return {'error': 'gone'};
+    }
+    final r = _rectOf(ro).intersect(screen);
+    if (r.width <= 0 || r.height <= 0) return {'error': 'offscreen'};
+    for (final (fx, fy) in const [(.5, .5), (.25, .5), (.75, .5), (.5, .25), (.5, .75)]) {
+      final at = Offset(r.left + r.width * fx, r.top + r.height * fy);
+      if (_hits(at).any((t) => _isInside(t, ro))) {
+        return {'x': at.dx, 'y': at.dy, 'w': r.width, 'h': r.height};
+      }
+    }
+    return {'error': 'blocked', 'by': _describe(_hits(r.center).firstOrNull)};
+  }
+
+  Iterable<RenderObject> _hits(Offset at) {
+    final result = HitTestResult();
+    _binding.hitTestInView(result, at, _binding.platformDispatcher.views.first.viewId);
+    return result.path.map((e) => e.target).whereType<RenderObject>();
+  }
+
+  bool _isInside(RenderObject? ro, RenderObject outer) {
+    for (; ro != null; ro = ro.parent) {
+      if (ro == outer) return true;
+    }
+    return false;
+  }
+
+  String _describe(RenderObject? ro) {
+    if (ro == null) return 'nothing that takes touches';
+    for (final n in _nodes) {
+      if (n.kind != 'behind' && n.kind != 'text' && _isInside(ro, n.ro)) return '"${n.name}"';
+    }
+    final at = _source(ro);
+    return at.isEmpty ? 'another layer' : 'the layer from $at';
+  }
+
+  // ---------------------------------------------------------------- errors
+
+  void _hookErrors() {
+    final old = FlutterError.onError;
+    FlutterError.onError = (d) {
+      // Overflows are reported by [_over], for the page that is open now.
+      if (!d.exceptionAsString().contains('overflowed by')) _error(d.exception, d.stack);
+      old?.call(d);
+    };
+    _binding.platformDispatcher.onError = (e, s) {
+      _error(e, s);
+      return false;
+    };
+  }
+
+  void _error(Object e, StackTrace? s) {
+    // Native plugins have no web side; that is the browser, not the page.
+    if (e is MissingPluginException) return;
+    final own = '$s'
+        .split('\n')
+        .where((l) => l.contains('.dart') && !RegExp('dart-sdk|dart:|packages/flutter/').hasMatch(l));
+    final at = own.isEmpty ? '' : ' (${_clean(own.first)})';
+    _errors.add('${_clean('$e'.split('\n').first)}$at');
+  }
+
+  // ---------------------------------------------------------------- talking to the tool
+
+  void _exports() {
+    String json(Object? o) => jsonEncode(o);
+    JSPromise<JSString> reply(Future<Object?> f) =>
+        f.then((v) => json(v).toJS, onError: (Object e) => json({'error': 'crashed', 'by': '$e'}).toJS).toJS;
+    _ui = _Exports(
+      marker: _marker,
+      started: (() => _started).toJS,
+      info: (() => json({
+        'pages': [
+          for (final p in app.pages) {'id': p.id, 'title': p.title},
+        ],
+        'states': app.states.keys.toList(),
+      })).toJS,
+      open: ((String p) => reply(_open(_decode(p)))).toJS,
+      change: ((String p) => reply(_change(_decode(p)))).toJS,
+      settle: (() => reply(_settle())).toJS,
+      redraw: (() => reply(_redraw())).toJS,
+      items: (() => reply(_items())).toJS,
+      point: ((int id) => reply(_point(id))).toJS,
+      over: (() => json(_over())).toJS,
+      errors: (() {
+        final s = json(_errors.toList());
+        _errors.clear();
+        return s;
+      }).toJS,
+    );
+  }
+
+  Future<void> _redraw() async {
+    await _binding.reassembleApplication();
+    await _settle(1200);
+  }
+
+  static Map<String, Object?> _decode(String s) => (jsonDecode(s) as Map).cast();
+
+  // ---------------------------------------------------------------- inside the preview page
+
+  bool get _inFrame => !(_window.parent as JSAny).strictEquals(_window as JSAny).toDart;
+
+  void _followParent() {
+    void say(Map<String, Object?> m) => _window.parent.postMessage(jsonEncode(m).toJS, '*');
+    _window.addEventListener(
+      'message',
+      ((_MessageEvent e) {
+        final text = e.data;
+        if (!text.isA<JSString>() || !(e.source).strictEquals(_window.parent as JSAny).toDart) return;
+        final m = _decode((text! as JSString).toDart);
+        final p = (m['p'] as Map?)?.cast<String, Object?>();
+        unawaited(switch (m['do']) {
+          'open' => _open(p!).then((_) => say({'did': 'open', 'page': p['page']})),
+          'change' => _change(p!),
+          _ => _redraw(),
+        });
+      }).toJS,
+    );
+    // Keys go to whoever has focus, and that is this frame after a click.
+    HardwareKeyboard.instance.addHandler((e) {
+      final typing = FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+      if (e is KeyDownEvent && !typing) say({'key': e.logicalKey.keyLabel});
+      return false;
+    });
+    var last = '';
+    Timer.periodic(const Duration(milliseconds: 600), (_) {
+      final now = jsonEncode(_over());
+      if (now != last) say({'over': jsonDecode(last = now)});
+    });
+    say({'did': 'start'});
+  }
+}
+
+@JS('window')
+external _Window get _window;
+@JS('localStorage')
+external _Storage get _storage;
+@JS('pdeck')
+external set _ui(_Exports v);
+
+extension type _Window(JSObject _) implements JSObject {
+  external _Window get parent;
+  external void postMessage(JSAny? message, String origin);
+  external void addEventListener(String type, JSFunction listener);
+}
+extension type _Storage(JSObject _) implements JSObject {
+  external void clear();
+}
+extension type _MessageEvent(JSObject _) implements JSObject {
+  external JSAny? get data;
+  external JSAny? get source;
+}
+extension type _Exports._(JSObject _) implements JSObject {
+  external factory _Exports({
+    String marker,
+    JSFunction started,
+    JSFunction info,
+    JSFunction open,
+    JSFunction change,
+    JSFunction settle,
+    JSFunction redraw,
+    JSFunction items,
+    JSFunction point,
+    JSFunction over,
+    JSFunction errors,
+  });
+}

@@ -1,0 +1,7 @@
+name: Tea
+entry: lib/main_preview.dart
+devices:
+  - iphone
+  - iphone-se
+langs: [en, de]
+text: [1, 1.5]

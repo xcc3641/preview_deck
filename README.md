@@ -1,0 +1,124 @@
+# preview_deck
+
+See every page of a Flutter app at once, click through one live device, and let
+coding agents use the same pages by button name.
+
+- **People** open one local address. *Overview* shows a picture of every page
+  and circles what does not fit. *Use* runs the real app in a device frame.
+- **Agents** run `pdeck`. It answers in a few lines of text instead of
+  screenshots, and says so when a button is covered or not there.
+
+It runs your app's web debug build in a browser without a window. No simulator.
+
+## Commands
+
+```sh
+pdeck up                          # compile and start; prints the address and the page ids
+pdeck open paywall --lang de      # fresh start on that page, then lists what is on screen
+pdeck tap "See all plans"         # part of a name is enough; prints what changed
+pdeck type "Image URL" "https://…"
+pdeck drag "Strength" -60
+pdeck see                         # [button] <field: value> {slider: value} text
+pdeck reload                      # show edited code, page and state kept
+pdeck sheet                       # pictures of all pages in one file, plus what does not fit
+pdeck sheet paywall --device all  # one page on every device, including ones not switched on
+pdeck down
+```
+
+`open` also takes `--device ipad`, `--rotate`, `--text 1.5` and `--set name=value`.
+The *Copy for agent* button on the page gives the `open` line for what you see.
+
+Controls without an accessibility name are listed by where they are written,
+such as `[?dial.dart:147]`, and can be used by that name. `[outside]` is the area
+around a sheet or dialog; tapping it closes them.
+
+## Set up an app
+
+The app needs web support (a `web/` folder) and a `GlobalKey` on its navigator.
+
+1. In the app folder, run `pdeck init`. It writes `preview_deck.yaml`.
+2. Write `lib/main_preview.dart`, or add this to the web entry you already have:
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Fakes for what the web does not have: payments, camera, files.
+  await PreviewDeck(
+    navigatorKey: navigatorKey,
+    app: () => ProviderScope(overrides: fakes, child: const MyApp()),
+    prepare: () async => skipOnboarding(),       // before every fresh start
+    setLang: (lang) => setLocale(lang),          // throw on a language you do not have
+    states: {'pro': (v) => setPro(v == '1')},    // --set pro=1
+    pages: [
+      DeckPage('home', 'Home', (context) {}),
+      DeckPage('paywall', 'Paywall', (context) { showPaywall(context); }),
+      DeckPage('editor', 'Editor', (context) => loadSample(), wait: true),
+    ],
+  ).run();
+}
+```
+
+3. Give `PreviewDeck.scrollBehavior` to your `MaterialApp`, so a mouse can drag lists.
+4. `pdeck up`.
+
+Good to know:
+
+- `app` is called again for every fresh start, so create routers inside it, or
+  reset a global one in `prepare`. Static variables survive a fresh start in the
+  preview page and in `sheet`; `pdeck open` always loads the page anew.
+- `wait: true` holds the picture until your future completes. Use it for pages
+  that load something, not for sheets, whose futures complete when they close.
+- An app that cannot depend on this package yet can carry a copy of the one file
+  it needs: keep the `bridge:` line that `pdeck init` writes, and run `pdeck sync`
+  after updating the tool.
+
+### preview_deck.yaml
+
+```yaml
+name: My App
+entry: lib/main_preview.dart
+devices:
+  - iphone            # the only one on unless you add more
+  # - iphone-se
+  # - ipad
+  # - duo             # closed, half and open
+  # - {id: pixel, name: Pixel, size: 412x915, safe: [24, 0, 24, 0]}
+langs: [en]           # the first one is the default
+text: [1]             # [1, 1.5] adds large text
+```
+
+What is not listed is not shown, not drawn and costs no time. Any device can
+still be named on the command line.
+
+## Keep it out of releases
+
+Nothing reachable from `lib/main.dart` may import the preview entry.
+`pdeck check` follows the imports and fails with the chain if something does;
+`pdeck check build/web` also searches built files. In release builds the bridge
+is switched off as well.
+
+## Your computer
+
+Optional, in `~/.config/preview_deck.yaml`:
+
+```yaml
+chrome: /path/to/a/chromium   # found by itself when it is Chrome, Edge or Chromium
+flutter: fvm flutter
+nice: 19                      # compile in the background
+min_free_gb: 3                # refuse to start below this (macOS)
+idle_minutes: 30              # then the compiler stops; the pictures stay up
+quit_hours: 24                # then everything stops
+build_gate: my-queue hold     # prints a line when it is our turn, ends when its stdin closes
+```
+
+With the page open it takes about 2 GB: compiler 1 GB, browser page 0.7 GB.
+
+## What it does not do
+
+- Real phones. Shaders, blur, system fonts and speed can look different there.
+- Tell the app about the fold. *Half* draws the crease, nothing moves.
+- Find text that is cut off with an ellipsis. Only rows and columns that
+  overflow are reported.
+- Run without macOS: written for Linux too, but only macOS has been tried.
+
+Installing from source: `tool/install.sh` compiles `pdeck` to `~/.local/bin`.

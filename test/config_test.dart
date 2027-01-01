@@ -1,0 +1,104 @@
+import 'dart:io';
+
+import 'package:preview_deck/src/args.dart';
+import 'package:preview_deck/src/config.dart';
+import 'package:preview_deck/src/guard.dart';
+import 'package:preview_deck/src/shots.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('one iPhone, one language, normal text unless the config says more', () {
+    final p = ProjectConfig.parse('entry: lib/a.dart', '/x/app');
+    expect([for (final d in p.devices) d.id], ['iphone']);
+    expect(p.texts, [1]);
+    expect(p.name, 'app');
+  });
+
+  test('a group switches on all its poses; half folded gets no picture of its own', () {
+    final p = ProjectConfig.parse(
+      'devices: [iphone, duo, {id: pixel, size: 412x915, safe: [24, 0, 24, 0]}]',
+      '/x',
+    );
+    expect([for (final d in p.devices) d.id], ['iphone', 'duo-closed', 'duo-half', 'duo-open', 'pixel']);
+    expect(
+      [
+        for (final d in p.devices)
+          for (final s in d.screens) s.id,
+      ],
+      ['iphone', 'duo-closed', 'duo-open', 'duo-open-turned', 'pixel'],
+    );
+  });
+
+  test('a device can be named on the command line without being switched on', () {
+    final p = ProjectConfig.parse('', '/x');
+    expect(Args(['--device', 'ipad']).devices(p).single.id, 'ipad');
+    expect(() => Args(['--device', 'nokia']).devices(p), throwsA(isA<DeckError>()));
+  });
+
+  group('before pictures', () {
+    late Directory dir;
+    late ShotStore store;
+    setUp(() => store = ShotStore((dir = Directory.systemTemp.createTempSync('shots')).path));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    Combo page(String p) => Combo(p, ProjectConfig.parse('', '/x').devices.single.screen(), 'en', 1);
+    Future<void> put(String p, int look, String commit) =>
+        store.put(page(p), [look], const [], commit, (a, b) async => a.single == b.single);
+    int? before(String p) {
+      final f = File(store.path(page(p).key, before: true));
+      return f.existsSync() ? f.readAsBytesSync().single : null;
+    }
+
+    test('stay at the state before the first change of a round', () async {
+      await put('a', 1, 'c1');
+      await put('a', 2, 'c1');
+      await put('a', 3, 'c1');
+      expect(before('a'), 1);
+      expect(store.shots[page('a').key]!['before'], true);
+    });
+    test('go away when the change is undone', () async {
+      await put('a', 1, 'c1');
+      await put('a', 2, 'c1');
+      await put('a', 1, 'c1');
+      expect(before('a'), null);
+    });
+    test('survive the commit itself and start over with the next change', () async {
+      await put('a', 1, 'c1');
+      await put('b', 1, 'c1');
+      await put('a', 2, 'c1');
+      await put('a', 2, 'c2');
+      expect(before('a'), 1);
+      await put('b', 5, 'c2');
+      expect(before('a'), null);
+      expect(before('b'), 1);
+    });
+  });
+
+  test('check follows imports, exports, parts and both sides of a condition', () {
+    final dir = Directory.systemTemp.createTempSync('guard');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    void file(String path, String text) => File('${dir.path}/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    file('pubspec.yaml', 'name: app\n');
+    file('lib/main.dart', "import 'a/b.dart';\nimport 'package:app/c.dart' if (dart.library.js) 'd.dart';");
+    file('lib/a/b.dart', "export '../e.dart';");
+    file('lib/c.dart', '');
+    file('lib/d.dart', '');
+    file('lib/e.dart', '');
+    file('lib/main_preview.dart', "import 'web_preview/preview_deck.dart';");
+    final p = ProjectConfig.parse('entry: lib/main_preview.dart', dir.path);
+    expect(checkRelease(p), contains('reaches 5 files'));
+    file('lib/e.dart', "import 'main_preview.dart';");
+    expect(
+      () => checkRelease(p),
+      throwsA(
+        isA<DeckError>().having(
+          (e) => e.message,
+          'chain',
+          contains('lib/main.dart -> lib/a/b.dart -> lib/e.dart'),
+        ),
+      ),
+    );
+  });
+}

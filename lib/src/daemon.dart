@@ -1,0 +1,829 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'args.dart';
+import 'browser.dart';
+import 'config.dart';
+import 'flutter_app.dart';
+import 'shots.dart';
+import 'words.dart';
+
+/// Runs one thing at a time.
+class _Turn {
+  Future<void> _last = Future.value();
+  Future<T> call<T>(Future<T> Function() job) {
+    final r = _last.then((_) => job());
+    _last = r.then((_) {}, onError: (_) {});
+    return r;
+  }
+}
+
+/// The background service of one app: owns the compiler, the windowless
+/// browser and the preview page. Stops by itself when nobody uses it.
+class Daemon {
+  Daemon(this.root, this.machine, this.build, this.pageFile)
+    : project = ProjectConfig.load(root),
+      cache = cacheDir(root);
+
+  final String root, build, pageFile, cache;
+  final MachineConfig machine;
+  ProjectConfig project;
+
+  late final HttpServer _server;
+  late final FlutterApp _app;
+  late final ShotStore _shots = ShotStore('$cache/shots');
+  late final _log = File('$cache/daemon.log').openWrite();
+
+  Browser? _browser;
+  Future<Browser>? _launching;
+  List<Map<String, Object?>> _pages = const [];
+  List<String> _states = const [];
+
+  // The agent's own page. The person's page lives in the person's browser.
+  BrowserTab? _tab;
+  Combo? _at;
+  var _seen = <Item>[];
+
+  final _agent = _Turn(), _sheets = _Turn(), _boots = _Turn();
+  final _listeners = <HttpResponse>{};
+  String? _liveOwner;
+  var _collage = '';
+  ({int done, int of})? _progress;
+  Completer<void>? _booting;
+
+  final _clock = Stopwatch()..start();
+  var _lastCommand = Duration.zero, _lastPerson = Duration.zero, _lastLook = Duration.zero;
+  var _busy = 0;
+  var _quitting = false;
+
+  String get url => 'http://127.0.0.1:${_server.port}/';
+
+  void _note(String s) => _log.writeln('${DateTime.now().toIso8601String().substring(11, 19)} $s');
+
+  Future<void> run() async {
+    // A crash can leave our browser behind, and it would lock its profile.
+    await Process.run('pkill', ['-f', '--', '--user-data-dir=$cache/browser']);
+    _server = await _bind(machine.port);
+    final appPort = await _freePort(_server.port + 1);
+    _app = FlutterApp(project, machine, appPort, _changed, _note);
+    _pages = _remembered();
+    File(
+      '$cache/daemon.json',
+    ).writeAsStringSync(jsonEncode({'pid': pid, 'port': _server.port, 'build': build}));
+    Timer.periodic(const Duration(seconds: 20), (_) => _rest());
+    for (final s in [ProcessSignal.sigterm, ProcessSignal.sigint]) {
+      s.watch().listen((_) => _quit());
+    }
+    await for (final r in _server) {
+      unawaited(_serve(r).catchError((Object e) => _note('request failed: $e')));
+    }
+  }
+
+  static Future<HttpServer> _bind(int from) async {
+    for (var p = from; p < from + 40; p += 2) {
+      try {
+        return await HttpServer.bind(InternetAddress.loopbackIPv4, p);
+      } on SocketException {
+        continue;
+      }
+    }
+    throw DeckError('No free port between $from and ${from + 40}.');
+  }
+
+  static Future<int> _freePort(int from) async {
+    for (var p = from; ; p++) {
+      try {
+        await (await ServerSocket.bind(InternetAddress.loopbackIPv4, p)).close();
+        return p;
+      } on SocketException {
+        continue;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- resting
+
+  Future<void> _rest() async {
+    if (_busy > 0 || _progress != null) return;
+    final now = _clock.elapsed;
+    Duration since(Duration t) => now - t;
+    if (_tab != null && since(_lastCommand).inMinutes >= 10) await _closeTab();
+    if (_tab == null && _browser != null && since(_lastCommand).inMinutes >= 2) await _closeBrowser();
+    final idle = Duration(minutes: machine.idleMinutes);
+    if (_app.state == AppState.ready && since(_lastCommand) >= idle && since(_lastPerson) >= idle) {
+      _note('unused, stopping the compiler');
+      await _closeTab();
+      await _closeBrowser();
+      await _app.stop();
+    }
+    final quit = Duration(hours: machine.quitHours);
+    if (since(_lastCommand) >= quit && since(_lastLook) >= quit) await _quit();
+  }
+
+  Future<void> _closeTab() async {
+    final t = _tab;
+    _tab = null;
+    await t?.close().catchError((_) {});
+  }
+
+  Future<void> _closeBrowser() async {
+    final b = _browser;
+    _browser = null;
+    await b?.close();
+  }
+
+  Future<void> _quit() async {
+    _quitting = true;
+    await _closeBrowser();
+    await _app.stop();
+    final f = File('$cache/daemon.json');
+    if (f.existsSync()) f.deleteSync();
+    exit(0);
+  }
+
+  // ---------------------------------------------------------------- http
+
+  Future<void> _serve(HttpRequest r) async {
+    final res = r.response, host = r.headers.value('host') ?? '', origin = r.headers.value('origin');
+    // Only this page and the command line; not some website in the same browser.
+    if (host != '127.0.0.1:${_server.port}' || (origin != null && origin != 'http://$host')) {
+      res.statusCode = 403;
+      return res.close();
+    }
+    final path = r.uri.path;
+    if (r.method == 'GET' && path == '/') {
+      res.headers.contentType = ContentType.html;
+      await res.addStream(File(pageFile).openRead());
+      return res.close();
+    }
+    if (r.method == 'GET' && path == '/collage') {
+      res.headers.contentType = ContentType.html;
+      res.write(_collage);
+      return res.close();
+    }
+    if (r.method == 'GET' && path.startsWith('/shots/')) {
+      return _picture(Uri.decodeComponent(path.substring(7)), res);
+    }
+    switch ('${r.method} $path') {
+      case 'GET /api/health':
+        return _json(res, {'build': build, 'root': root});
+      case 'GET /api/state':
+        return _json(res, _state());
+      case 'GET /api/events':
+        return _listen(res);
+      case 'POST /api/cmd':
+        final argv = ((jsonDecode(await utf8.decodeStream(r)) as List)).cast<String>();
+        return _command(argv, res);
+      case 'POST /api/awake':
+        _lastLook = _clock.elapsed;
+        if (r.uri.queryParameters['mode'] == 'one') _lastPerson = _clock.elapsed;
+        return _json(res, null);
+      case 'POST /api/live':
+        return _goLive(r.uri.queryParameters['who'] ?? '', res);
+      case 'POST /api/booted':
+        if (_booting?.isCompleted == false) _booting!.complete();
+        return _json(res, null);
+      case 'POST /api/sheet':
+        _lastPerson = _clock.elapsed;
+        unawaited(_sheet(_usual(), (_) {}).then((_) {}, onError: (Object e) => _tell({'failed': '$e'})));
+        return _json(res, null);
+    }
+    res.statusCode = 404;
+    return res.close();
+  }
+
+  Future<void> _json(HttpResponse res, Object? body) {
+    res.headers.contentType = ContentType.json;
+    res.write(jsonEncode(body));
+    return res.close();
+  }
+
+  Future<void> _picture(String name, HttpResponse res) async {
+    final f = File('${_shots.dir}/$name');
+    if (name.contains('/') || !name.endsWith('.webp') || !f.existsSync()) {
+      res.statusCode = 404;
+      return res.close();
+    }
+    res.headers
+      ..contentType = ContentType('image', 'webp')
+      ..set('cache-control', 'max-age=31536000');
+    await res.addStream(f.openRead());
+    return res.close();
+  }
+
+  Future<void> _listen(HttpResponse res) async {
+    res.bufferOutput = false;
+    res.headers
+      ..contentType = ContentType('text', 'event-stream', charset: 'utf-8')
+      ..set('cache-control', 'no-store');
+    res.write(': hi\n\n');
+    _listeners.add(res);
+    await res.done.catchError((_) {});
+    _listeners.remove(res);
+  }
+
+  void _tell(Map<String, Object?> m) {
+    for (final l in _listeners) {
+      l.write('data: ${jsonEncode(m)}\n\n');
+    }
+  }
+
+  void _changed() => _tell({'state': _app.state.name});
+
+  Map<String, Object?> _state() {
+    try {
+      project = ProjectConfig.load(root);
+    } on DeckError catch (e) {
+      _note('$e');
+    }
+    final mine = {for (final c in _usual()) c.key};
+    return {
+      'name': project.name,
+      'app': _app.state.name,
+      'appUrl': _app.url,
+      'pages': _pages,
+      'devices': [for (final d in project.devices) d.toJson()],
+      'langs': project.langs,
+      'texts': project.texts,
+      'shots': {
+        for (final MapEntry(:key, :value) in _shots.shots.entries)
+          if (mine.contains(key)) key: {...value}..remove('moves'),
+      },
+      'codeAt': codeTime(project),
+      'progress': _progress == null ? null : [_progress!.done, _progress!.of],
+    };
+  }
+
+  List<Combo> _usual() => [
+    for (final p in _pages)
+      for (final l in project.langs)
+        for (final d in project.devices)
+          for (final s in d.screens)
+            for (final t in project.texts) Combo(p['id']! as String, s, l, t),
+  ];
+
+  /// Lets one window show the running app, and only once nobody else is starting one.
+  Future<void> _goLive(String who, HttpResponse res) async {
+    _lastPerson = _lastLook = _clock.elapsed;
+    if (_liveOwner != who) {
+      _liveOwner = who;
+      _tell({'live': who});
+    }
+    try {
+      await _app.start();
+    } on DeckError catch (e) {
+      return _json(res, {'failed': e.message});
+    }
+    final ready = Completer<void>();
+    unawaited(
+      _boots(() async {
+        _booting = Completer();
+        ready.complete();
+        await _booting!.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+      }),
+    );
+    await ready.future;
+    return _json(res, {'url': _app.url});
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  /// Answers in text, line by line, and ends with a NUL and the exit code.
+  Future<void> _command(List<String> argv, HttpResponse res) async {
+    _lastCommand = _clock.elapsed;
+    _busy++;
+    res.bufferOutput = false;
+    res.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
+    void say(String s) => res.write('$s\n');
+    var code = 0;
+    try {
+      project = ProjectConfig.load(root);
+      final args = Args(argv.skip(1).toList());
+      switch (argv.first) {
+        case 'up':
+          await _up(say, quiet: args.on.contains('quiet'));
+        case 'sheet':
+          await _up(say, quiet: true);
+          await _sheetCommand(args, say);
+        case 'status':
+          say(_status());
+        case 'down':
+          say('Stopped.');
+          Timer(const Duration(milliseconds: 100), _quit);
+        case final c:
+          await _agent(() => _act(c, args, say));
+      }
+    } on DeckError catch (e) {
+      say(e.message);
+      code = 1;
+    } catch (e, s) {
+      _note('$e\n$s');
+      say('The tool itself failed: $e (details: $cache/daemon.log)');
+      code = 2;
+    }
+    _busy--;
+    _lastCommand = _clock.elapsed;
+    res.write('\u0000$code');
+    await res.close();
+  }
+
+  /// Silence looks like a hang, so a long wait says what it waits for.
+  Future<void> _up(void Function(String) say, {bool quiet = false}) async {
+    final was = _app.state, t = Stopwatch()..start();
+    AppState? told;
+    final news = Timer.periodic(const Duration(seconds: 3), (n) {
+      if (_app.state == told && n.tick % 20 != 0) return;
+      told = _app.state;
+      final text = switch (told) {
+        AppState.queued => 'Waiting for another build to finish',
+        AppState.compiling => 'Compiling',
+        _ => null,
+      };
+      if (text != null) say('$text (${t.elapsed.inSeconds} s) …');
+    });
+    try {
+      await _app.start();
+    } finally {
+      news.cancel();
+    }
+    if (_pages.isEmpty || was != AppState.ready) {
+      // Compiling is not enough: make sure a page really comes up.
+      await _agent(() async {
+        final tab = await _load(
+          _browserPage({
+            'page': _pages.firstOrNull?['id'] ?? '',
+            'lang': project.langs.first,
+            'text': 1,
+            'pad': [0, 0, 0, 0],
+            'set': {},
+          }),
+          402,
+          874,
+          anyPage: true,
+        );
+        try {
+          final info = jsonDecode('${await tab.eval('pdeck.info()')}') as Map;
+          _pages = [for (final p in info['pages'] as List) (p as Map).cast()];
+          _states = (info['states'] as List).cast();
+          File('$cache/pages.json').writeAsStringSync(jsonEncode(info));
+        } finally {
+          await tab.close();
+        }
+      });
+      _changed();
+    }
+    if (quiet) return;
+    say(was == AppState.ready ? 'Already running.' : 'Compiled and running (${t.elapsed.inSeconds} s).');
+    say(_status());
+  }
+
+  List<Map<String, Object?>> _remembered() {
+    final f = File('$cache/pages.json');
+    if (!f.existsSync()) return const [];
+    final info = jsonDecode(f.readAsStringSync()) as Map;
+    _states = (info['states'] as List).cast();
+    return [for (final p in info['pages'] as List) (p as Map).cast()];
+  }
+
+  String _status() => [
+    'For people: $url (stops after ${machine.idleMinutes} min without use; opening it again restarts it)',
+    'App: ${_app.state.name}',
+    'Pages: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}',
+    if (_states.isNotEmpty) 'States for --set: ${_states.join(', ')}',
+    'Usual: ${deviceIds(project.devices)}; ${project.langs.join(', ')}; text ${project.texts.map(number).join(', ')}. Other devices: ${deviceIds(project.known.where((d) => !project.devices.contains(d)))}',
+    if (_at != null && _tab != null) 'Open: ${_title()}',
+  ].join('\n');
+
+  String _browserPage(Map<String, Object?> params) =>
+      '${_app.url}?pdeck=${Uri.encodeComponent(jsonEncode(params))}';
+
+  Future<Browser> _chrome() async {
+    if (_quitting) throw const DeckError('The service is stopping.');
+    if (_browser case final b? when b.alive) return b;
+    return _launching ??= Browser.launch(
+      Browser.find(machine.chrome),
+      '$cache/browser',
+    ).then((b) => _browser = b).whenComplete(() => _launching = null);
+  }
+
+  /// Opens the app in the windowless browser and waits until it has drawn the page.
+  Future<BrowserTab> _load(String url, double w, double h, {String? before, bool anyPage = false}) =>
+      _boots(() async {
+        final tab = await (await _chrome()).open(url, w, h, before: before);
+        final t = Stopwatch()..start();
+        while (t.elapsed.inSeconds < 45) {
+          final s = await tab.eval('window.pdeck ? pdeck.started() : ""');
+          if (s == 'ok' || (anyPage && s == 'no such page')) return tab;
+          if (s is String && s.isNotEmpty) {
+            await tab.close();
+            throw DeckError('The page did not open: $s');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        }
+        await tab.close();
+        throw const DeckError(
+          'The app did not start within 45 seconds. Does the entry call PreviewDeck.run()?',
+        );
+      });
+
+  Future<Object?> _ask(BrowserTab tab, String call) async {
+    final r = jsonDecode('${await tab.eval(call)}');
+    if (r case {'error': 'crashed', 'by': final by}) throw DeckError('The app threw: $by');
+    return r;
+  }
+
+  Future<List<Item>> _look(BrowserTab tab) async =>
+      _seen = [for (final m in await _ask(tab, 'pdeck.items()') as List) Item.fromJson(m as Map)];
+
+  String _title() {
+    final c = _at!, p = _pages.firstWhere((p) => p['id'] == c.page);
+    return '${p['title']} (${c.page}) on ${c.screen.id} ${number(c.screen.w)}x${number(c.screen.h)}, ${c.lang}'
+        '${c.text == 1 ? '' : ', text ${number(c.text)}'}${c.set.entries.map((e) => ', ${e.key}=${e.value}').join()}';
+  }
+
+  /// What is wrong on the page right now, or nothing.
+  Future<List<String>> _trouble(BrowserTab tab) async => [
+    for (final o in (await _ask(tab, 'pdeck.over()') as List).cast<Map<Object?, Object?>>())
+      'Does not fit: ${number((o['px']! as num).toDouble())} px too much at the ${o['side']}, ${o['at']}',
+    for (final e in (await _ask(tab, 'pdeck.errors()') as List).take(4)) 'Error: $e',
+  ];
+
+  Future<void> _act(String command, Args a, void Function(String) say) async {
+    if (command == 'open') return _open(a, say);
+    if (!const {'see', 'tap', 'type', 'drag', 'scroll', 'shot', 'reload'}.contains(command)) {
+      throw DeckError('Unknown command "$command". Run `pdeck` for the list.');
+    }
+    if (command == 'reload') return _reload(a, say);
+    final tab = _tab;
+    if (tab == null) {
+      throw DeckError(
+        _at == null
+            ? 'Nothing is open yet. `pdeck open <page>` first.'
+            : 'The page was closed after 10 minutes without use. Open it again: ${_openLine(_at!)}',
+      );
+    }
+    switch (command) {
+      case 'see':
+        await _look(tab);
+        say(_title());
+        say(describe(_seen));
+        (await _trouble(tab)).forEach(say);
+      case 'shot':
+        final f = a.words.firstOrNull ?? '$cache/shot.png';
+        File(f).writeAsBytesSync(await tab.shot(format: 'png'));
+        say(File(f).absolute.path);
+      case 'tap':
+        await _touch(tab, a, say, const {}, (at, i) async {
+          if (i.off) throw DeckError('"${i.name}" is switched off, so it was not tapped.');
+          await tab.tap(at.x, at.y);
+          return 'Tapped ${show(i)}.';
+        });
+      case 'type':
+        if (a.words.isEmpty) throw const DeckError('pdeck type "<field>" "<text>"');
+        final text = a.words.last;
+        final field = a.words.length > 1 ? a.words.first : null;
+        var name = '';
+        await _touch(tab, a, say, const {'field'}, field: field, (at, i) async {
+          name = i.name;
+          if (i.kind != 'field') throw DeckError('${show(i)} is not a text field.');
+          await tab.tap(at.x, at.y);
+          await _ask(tab, 'pdeck.settle()');
+          await tab.type(text);
+          return 'Typed into <${i.name}>.';
+        });
+        final now = _seen.where((i) => i.kind == 'field' && (i.name == name || i.value == text)).firstOrNull;
+        if (now == null || (now.value != text && now.name != text)) {
+          throw DeckError('The field does not hold that text now${now == null ? '' : ': ${show(now)}'}');
+        }
+      case 'drag' || 'scroll':
+        await _drag(tab, command == 'scroll', a, say);
+    }
+  }
+
+  Future<void> _drag(BrowserTab tab, bool scroll, Args a, void Function(String) say) async {
+    double by(String s) => double.tryParse(s) ?? (throw DeckError('"$s" is not a distance in px.'));
+    if (scroll) {
+      final c = _at!.screen, d = by(a.words.firstOrNull ?? '400');
+      final before = await _look(tab), step = c.h * .5;
+      for (var left = d.abs(); left > 0; left -= step) {
+        final dy = (left < step ? left : step) * (d > 0 ? -1 : 1);
+        await tab.drag(c.w / 2, c.h / 2 - dy / 2, 0, dy);
+      }
+      await _ask(tab, 'pdeck.settle()');
+      say(difference(before, await _look(tab)));
+      return;
+    }
+    if (a.words.length < 2) throw const DeckError('pdeck drag "<name>" <dx> [<dy>]');
+    final n = a.words.length > 2 ? 3 : 2;
+    final dx = by(a.words[1]), dy = n == 3 ? by(a.words[2]) : 0.0;
+    await _touch(tab, a, say, const {}, (at, i) async {
+      await tab.drag(at.x, at.y, dx, dy);
+      return 'Dragged ${show(i)}.';
+    });
+  }
+
+  /// Finds [Args.words].first on a fresh look at the screen, touches it and says what changed.
+  Future<void> _touch(
+    BrowserTab tab,
+    Args a,
+    void Function(String) say,
+    Set<String> kinds,
+    Future<String> Function(({double x, double y}) at, Item item) act, {
+    String? field,
+  }) async {
+    final before = await _look(tab);
+    Item item;
+    if (kinds.isNotEmpty && field == null) {
+      final all = before.where((i) => kinds.contains(i.kind)).toList();
+      if (all.length != 1) {
+        throw DeckError('There are ${all.length} fields here: ${all.map(show).join(' ')}. Name one.');
+      }
+      item = all.single;
+    } else {
+      item = pick(before, field ?? a.words.firstOrNull ?? '', kinds: kinds);
+    }
+    var p = await _ask(tab, 'pdeck.point(${item.id})') as Map;
+    if (item.behind && p['error'] == null) {
+      // It was further down a list; now that it is in view it has its real kind.
+      item = pick(await _look(tab), field ?? a.words.first, kinds: kinds);
+      p = await _ask(tab, 'pdeck.point(${item.id})') as Map;
+    }
+    switch (p['error']) {
+      case 'blocked':
+        throw DeckError('Blocked: "${item.name}" is covered by ${p['by']}. Nothing was touched.');
+      case 'offscreen':
+        throw DeckError('"${item.name}" is outside the screen and could not be scrolled into view.');
+      case 'gone':
+        throw DeckError('"${item.name}" went away while looking for it. Try again.');
+    }
+    final did = await act((x: (p['x'] as num).toDouble(), y: (p['y'] as num).toDouble()), item);
+    await _ask(tab, 'pdeck.settle()');
+    say('$did ${difference(before, await _look(tab))}');
+    (await _trouble(tab)).forEach(say);
+  }
+
+  String _openLine(Combo c) => [
+    'pdeck open ${c.page}',
+    '--device ${c.screen.device.id}',
+    if (c.screen.id.endsWith('-turned')) '--rotate',
+    '--lang ${c.lang}',
+    if (c.text != 1) '--text ${number(c.text)}',
+    for (final e in c.set.entries) '--set ${e.key}=${e.value}',
+  ].join(' ');
+
+  void _checkPage(String id) {
+    if (_pages.every((p) => p['id'] != id)) {
+      throw DeckError('No page "$id". Have: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}');
+    }
+  }
+
+  void _checkStates(Map<String, String> set) {
+    for (final k in set.keys) {
+      if (!_states.contains(k)) throw DeckError('No state "$k". Have: ${_states.join(', ')}');
+    }
+  }
+
+  Future<void> _open(Args a, void Function(String) say) async {
+    if (_app.state != AppState.ready || _pages.isEmpty) {
+      throw const DeckError('Not running. `pdeck up` first.');
+    }
+    final page =
+        a.words.firstOrNull ?? (throw DeckError('Which page? ${_pages.map((p) => p['id']).join(', ')}'));
+    _checkPage(page);
+    _checkStates(a.set);
+    final device = a.devices(project).first, turned = a.on.contains('rotate');
+    if (turned && device.turnedSafe == null) throw DeckError('${device.id} is only shown upright.');
+    final c = Combo(
+      page,
+      device.screen(turned: turned),
+      a.values['lang']?.first ?? project.langs.first,
+      a.texts([1]).first,
+      a.set,
+    );
+    // A new page every time: nothing left over, and hot reload loses its
+    // connection when a page navigates in place.
+    await _closeTab();
+    final tab = _tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h);
+    _at = c;
+    await _look(tab);
+    say(_title());
+    say(describe(_seen));
+    (await _trouble(tab)).forEach(say);
+  }
+
+  Future<void> _reload(Args a, void Function(String) say) async {
+    if (_app.state != AppState.ready) throw const DeckError('Not running. `pdeck up` first.');
+    final t = Stopwatch()..start(), full = a.on.contains('full');
+    final tab = _tab, before = _seen;
+    final why = await _app.reload(full: full);
+    if (why != null) throw DeckError('Not reloaded, the old code is still showing.\n$why');
+    _tell({'redraw': true});
+    if (full || tab == null) {
+      if (_at != null && tab != null) {
+        await _closeTab();
+        _tab = await _load(_browserPage(_at!.params), _at!.screen.w, _at!.screen.h);
+      }
+    } else {
+      await _ask(tab, 'pdeck.redraw()');
+    }
+    say('Reloaded in ${t.elapsedMilliseconds} ms.${_tab == null ? ' No page is open.' : ''}');
+    if (_tab case final tab?) {
+      if (before.isNotEmpty) say(difference(before, await _look(tab)));
+      (await _trouble(tab)).forEach(say);
+    }
+  }
+
+  // ---------------------------------------------------------------- pictures
+
+  Future<void> _sheetCommand(Args a, void Function(String) say) async {
+    final pages = a.words.isEmpty ? [for (final p in _pages) p['id']! as String] : a.words;
+    pages.forEach(_checkPage);
+    _checkStates(a.set);
+    final combos = [
+      for (final p in pages)
+        for (final l in a.values['lang'] ?? project.langs)
+          for (final t in a.texts(project.texts))
+            for (final d in a.devices(project))
+              for (final s
+                  in d.crease && a.values['device']?.contains(d.id) == true ? [d.screen()] : d.screens)
+                Combo(p, s, l, t, a.set),
+    ];
+    final t = Stopwatch()..start();
+    final bad = await _sheet(combos, say);
+    say('${combos.length} pictures in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}');
+    final over = combos.where((c) => _shots.shots[c.key]?['over'] != null).toList();
+    say(over.isEmpty ? 'Everything fits.' : 'Does not fit:');
+    for (final c in over) {
+      final o = (_shots.shots[c.key]!['over']! as List).first as Map;
+      say(
+        '  ${c.page} on ${c.screen.id}, ${c.lang}, text ${number(c.text)}: ${number((o['px'] as num).toDouble())} px at the ${o['side']}, ${o['at']}',
+      );
+    }
+    bad.forEach(say);
+  }
+
+  /// Takes the pictures; returns what went wrong, one line each.
+  Future<List<String>> _sheet(List<Combo> combos, void Function(String) say) => _sheets(() async {
+    await _up(_note, quiet: true);
+    if (combos.isEmpty) combos = _usual();
+    final bad = <String>[], commit = commitOf(root);
+    void step(int n) {
+      _progress = (done: n, of: combos.length);
+      _tell({
+        'progress': [n, combos.length],
+      });
+    }
+
+    BrowserTab? tab, judge;
+    final changed = <String>{};
+    try {
+      step(0);
+      judge = await (await _chrome()).open('about:blank', 400, 400);
+      await judge.eval(_judge);
+      for (final (i, c) in combos.indexed) {
+        final t = Stopwatch()..start();
+        try {
+          if (tab == null) {
+            tab = await _load(
+              _browserPage(c.params),
+              c.screen.w,
+              c.screen.h,
+              before: _standStill(project.clock),
+            );
+          } else {
+            await tab.resize(c.screen.w, c.screen.h);
+          }
+          await tab.eval('__again()');
+          final said = await _ask(tab, 'pdeck.open(${jsonEncode(jsonEncode(c.params))})');
+          if (said != '') throw DeckError('$said');
+          final over = await _ask(tab, 'pdeck.over()') as List;
+          final image = await tab.shot();
+          final taken = t.elapsedMilliseconds;
+          // Parts that move by themselves are remembered from earlier runs and
+          // looked for again only when a difference is left over.
+          var moves = _shots.shots[c.key]?['moves'] as List? ?? const [];
+          var watched = false;
+          await _shots.put(c, image, over, commit, (a, b) async {
+            final pair = '"${base64Encode(a)}","${base64Encode(b)}"';
+            Future<bool> same() async => await judge!.eval('same($pair,${jsonEncode(moves)})') == true;
+            if (await same()) return true;
+            // Once a page has really changed, its other sizes need no second look.
+            if (watched || changed.contains(c.page)) return false;
+            watched = true;
+            final more = jsonEncode([base64Encode(image), ...await _watch(tab!, c)]);
+            moves = {...moves, ...await judge!.eval('moving($more)') as List}.toList();
+            if (await same()) return true;
+            changed.add(c.page);
+            return false;
+          });
+          _note('${c.key}: picture $taken ms, compared ${t.elapsedMilliseconds - taken} ms');
+          if (moves.isNotEmpty) _shots.shots[c.key]!['moves'] = moves;
+        } on DeckError catch (e) {
+          if (_quitting) rethrow;
+          bad.add('No picture of ${c.page} on ${c.screen.id}, ${c.lang}: $e');
+          await tab?.close().catchError((_) {});
+          tab = null;
+        }
+        step(i + 1);
+      }
+    } finally {
+      _shots.save();
+      _progress = null;
+      await tab?.close().catchError((_) {});
+      await judge?.close().catchError((_) {});
+      _tell({'pictures': true});
+    }
+    return bad;
+  });
+
+  /// More pictures of the same page: opened again with other dice, then a moment later.
+  Future<List<String>> _watch(BrowserTab tab, Combo c) async {
+    final more = <String>[];
+    for (var n = 1; n <= 6; n++) {
+      if (n <= 2) {
+        await tab.eval('__again($n)');
+        await _ask(tab, 'pdeck.open(${jsonEncode(jsonEncode(c.params))})');
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+      }
+      more.add(base64Encode(await tab.shot()));
+    }
+    return more;
+  }
+
+  /// One image with every picture of this run, for an agent that wants to look once.
+  Future<String> _together(List<Combo> combos) async {
+    final rows = <String, List<Combo>>{};
+    final wide = combos.map((c) => c.screen.id).toSet().length > 1;
+    for (final c in combos) {
+      (rows[wide ? '${c.page} ${c.lang} ${number(c.text)}' : ''] ??= []).add(c);
+    }
+    final tall = rows.length == 1 && combos.length <= 8 ? 560 : 330;
+    final html = StringBuffer(
+      '<style>body{margin:24px;background:#f4f4f2;font:13px -apple-system,sans-serif;color:#26282c;width:max-content;max-width:${wide ? 'none' : '1700px'}}'
+      'div{display:flex;flex-wrap:${wide ? 'nowrap' : 'wrap'};gap:20px;margin-bottom:22px}figure{margin:0;position:relative}'
+      'img{display:block;height:${tall}px;border-radius:10px}i{position:absolute;border:2px solid #d9532c;border-radius:4px;box-sizing:border-box}'
+      'figcaption{padding-top:6px;white-space:nowrap}b{color:#d9532c}</style>',
+    );
+    for (final row in rows.values) {
+      html.write('<div>');
+      for (final c in row) {
+        final s = _shots.shots[c.key];
+        if (s == null) continue;
+        final over = (s['over'] as List?)?.first as Map?;
+        html.write('<figure><img src="${url}shots/${Uri.encodeComponent(c.key)}.webp?${s['at']}">');
+        if (over?['rect'] case [final num x, final num y, final num w, final num h]) {
+          final k = tall / c.screen.h;
+          html.write('<i style="left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${h * k}px"></i>');
+        }
+        html.write(
+          '<figcaption>${c.page} · ${c.screen.id} · ${c.lang}${c.text == 1 ? '' : ' · ${number(c.text)}x'}'
+          '${over == null ? '' : ' <b>${number((over['px'] as num).toDouble())} px</b>'}</figcaption></figure>',
+        );
+      }
+      html.write('</div>');
+    }
+    _collage = '<!doctype html><meta charset="utf-8">$html';
+    final tab = await (await _chrome()).open('${url}collage', 1700, 900);
+    try {
+      const done = 'location.pathname=="/collage"&&document.readyState=="complete"';
+      for (var i = 0; i < 200 && await tab.eval(done) != true; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      final size =
+          jsonDecode(
+                '${await tab.eval('JSON.stringify([document.body.scrollWidth+48,document.body.scrollHeight+48])')}',
+              )
+              as List;
+      final w = size[0] as num, h = size[1] as num;
+      // Chrome cannot draw images larger than this in one go.
+      await tab.send('Emulation.setDeviceMetricsOverride', {
+        'width': w.round(),
+        'height': h.round(),
+        'deviceScaleFactor': w > 3000 || h > 3000 ? 1 : 1.5,
+        'mobile': false,
+      });
+      final f = File('$cache/sheet.png')..writeAsBytesSync(await tab.shot(format: 'png'));
+      return f.path;
+    } finally {
+      await tab.close();
+    }
+  }
+}
+
+/// Same date and same dice for every picture, so only real changes show up.
+String _standStill(String clock) =>
+    '''
+(()=>{const t=Date.parse(${jsonEncode(clock)}),D=Date;let s=7;
+window.Date=class extends D{constructor(...a){a.length?super(...a):super(t)}static now(){return t}};
+Math.random=()=>(s=s*16807%2147483647)/2147483647;window.__again=(n=0)=>{s=7+n*1000}})()''';
+
+/// Pictures count as the same when hardly any pixel differs clearly outside
+/// the blocks known to move: animations and random content.
+const _judge = '''
+{const px=async s=>{const i=new Image();i.src='data:image/webp;base64,'+s;await i.decode();const w=i.width>>2,h=i.height>>2,c=new OffscreenCanvas(w,h).getContext('2d');c.imageSmoothingQuality='high';c.drawImage(i,0,0,w,h);return c.getImageData(0,0,w,h)};
+const each=(p,q,f)=>{const w=p.width;for(let i=0;i<p.data.length;i+=4)if(Math.abs(p.data[i]-q.data[i])+Math.abs(p.data[i+1]-q.data[i+1])+Math.abs(p.data[i+2]-q.data[i+2])>60)f((i/4%w)>>3,(i/4/w|0)>>3)};
+window.same=async(a,b,moves)=>{if(a===b)return true;const p=await px(a),q=await px(b);if(p.width!==q.width||p.height!==q.height)return false;
+const m=new Set(moves);let n=0;each(p,q,(x,y)=>{if(!m.has(y*1000+x))n++});return n/(p.width*p.height)<.0004};
+window.moving=async l=>{const m=new Set();let last=await px(l[0]);for(const s of l.slice(1)){const n=await px(s);each(last,n,(x,y)=>{for(let u=-1;u<2;u++)for(let v=-1;v<2;v++)m.add((y+v)*1000+x+u)});last=n}return[...m]}}''';
