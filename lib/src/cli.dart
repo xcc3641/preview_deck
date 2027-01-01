@@ -24,13 +24,17 @@ pdeck sheet [page ...] [--device all] [--lang de,ja] [--text 1,1.5]
                            pictures of all pages, one file to look at, and what does not fit;
                            --lang all compares every language, best with one page
 pdeck status | down
-pdeck init | sync | check [build folder]   set up an app, refresh its copied bridge file,
-                           prove that main.dart does not contain preview code''';
+pdeck init                    set up the app in this folder
+pdeck check [lib/main_prod.dart ...] [build/web]
+                           prove that lib/main.dart, or the entries named, and a finished web
+                           build contain no preview code
+pdeck sync                    refresh the copied bridge file, for apps without the package''';
 
 Future<int> runCli(List<String> argv, {required String build, required String packageRoot}) async {
   final command = argv.firstOrNull ?? 'help';
   final bridge = '$packageRoot/lib/preview_deck.dart';
   try {
+    if (Platform.isWindows) throw const DeckError('pdeck does not run on Windows yet.');
     switch (command) {
       case 'help' || '--help' || '-h':
         stdout.writeln(_help);
@@ -48,26 +52,29 @@ Future<int> runCli(List<String> argv, {required String build, required String pa
         stdout.writeln(syncBridge(ProjectConfig.load(root), bridge));
         return 0;
       case 'check':
-        stdout.writeln(checkRelease(ProjectConfig.load(root), argv.elementAtOrNull(1)));
+        stdout.writeln(checkRelease(ProjectConfig.load(root), argv.skip(1).toList()));
         return 0;
     }
     final cache = cacheDir(root);
-    var port = await _running(cache, root, command == 'up' ? build : null);
-    if (port == null) {
+    var service = await _running(cache, root, command == 'up' ? build : null);
+    if (service == null) {
       if (command == 'down' || command == 'status') {
         stdout.writeln('Not running.');
         return 0;
       }
       final stale = staleBridge(ProjectConfig.load(root), bridge);
       if (stale != null) stdout.writeln(stale);
-      port = await _start(cache, root, build);
+      service = await _start(cache, root, build);
     }
     if (command == 'open' || command == 'reload') {
       // `open` on a cold computer just works; it says so because it takes longer.
-      final code = await _send(port, const ['up', '--quiet']);
+      final code = await _send(service, const ['up', '--quiet']);
       if (code != 0) return code;
     }
-    final code = await _send(port, argv);
+    // The service runs in another folder than the person typing.
+    final code = await _send(service, [
+      for (final (i, a) in argv.indexed) command == 'shot' && i == 1 ? File(a).absolute.path : a,
+    ]);
     if (command == 'down') await _gone(cache);
     return code;
   } on DeckError catch (e) {
@@ -76,11 +83,14 @@ Future<int> runCli(List<String> argv, {required String build, required String pa
   }
 }
 
-Future<int?> _running(String cache, String root, String? build) async {
+typedef _Service = ({int port, String token});
+
+Future<_Service?> _running(String cache, String root, String? build) async {
   final f = File('$cache/daemon.json');
   if (!f.existsSync()) return null;
   try {
     final m = jsonDecode(f.readAsStringSync()) as Map, port = m['port'] as int;
+    final service = (port: port, token: m['token'] as String? ?? '');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
     final res = await (await client.getUrl(
       Uri.parse('http://127.0.0.1:$port/api/health'),
@@ -88,8 +98,8 @@ Future<int?> _running(String cache, String root, String? build) async {
     final health = jsonDecode(await utf8.decodeStream(res)) as Map;
     client.close();
     if (health['root'] != root) return null;
-    if (build == null || health['build'] == build) return port;
-    await _send(port, const ['down'], quiet: true);
+    if (build == null || health['build'] == build) return service;
+    await _send(service, const ['down'], quiet: true);
     await _gone(cache);
     return null;
   } on Exception {
@@ -104,14 +114,15 @@ Future<void> _gone(String cache) async {
   }
 }
 
-Future<int> _start(String cache, String root, String build) async {
+Future<_Service> _start(String cache, String root, String build) async {
   Directory(cache).createSync(recursive: true);
   final info = File('$cache/daemon.json');
   if (info.existsSync()) info.deleteSync();
   final script = Platform.script.toFilePath();
   await Process.start(Platform.resolvedExecutable, [
     if (script.endsWith('.dart') || script.endsWith('.snapshot')) ...[
-      '--packages=${Platform.packageConfig ?? ''}',
+      // A globally activated pdeck is a snapshot that needs no package list.
+      if (Platform.packageConfig case final packages?) '--packages=$packages',
       script,
     ],
     '--serve',
@@ -119,15 +130,19 @@ Future<int> _start(String cache, String root, String build) async {
   ], mode: ProcessStartMode.detached);
   for (var i = 0; i < 150; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    if (await _running(cache, root, null) case final port?) return port;
+    if (await _running(cache, root, null) case final service?) return service;
   }
-  throw DeckError('The service did not start; see $cache/daemon.log');
+  final log = File('$cache/daemon.log');
+  throw DeckError(
+    'The service did not start; see ${log.existsSync() ? log.path : 'why with: pdeck --serve "$root"'}',
+  );
 }
 
 /// Prints the answer as it comes in. It ends with a NUL and the exit code.
-Future<int> _send(int port, List<String> argv, {bool quiet = false}) async {
+Future<int> _send(_Service to, List<String> argv, {bool quiet = false}) async {
   final client = HttpClient();
-  final req = await client.postUrl(Uri.parse('http://127.0.0.1:$port/api/cmd'));
+  final req = await client.postUrl(Uri.parse('http://127.0.0.1:${to.port}/api/cmd'));
+  req.headers.set('x-pdeck-token', to.token);
   req.add(utf8.encode(jsonEncode(argv)));
   final res = await req.close();
   String? code;

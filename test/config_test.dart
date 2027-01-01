@@ -89,25 +89,49 @@ void main() {
     void file(String path, String text) => File('${dir.path}/$path')
       ..createSync(recursive: true)
       ..writeAsStringSync(text);
-    file('pubspec.yaml', 'name: app\n');
+    file(
+      '.dart_tool/package_config.json',
+      '{"packages":[{"name":"app","rootUri":"../","packageUri":"lib/"},'
+          '{"name":"ui","rootUri":"../packages/ui","packageUri":"lib/"},'
+          '{"name":"yaml","rootUri":"file:///cache/yaml","packageUri":"lib/"}]}',
+    );
     file('lib/main.dart', "import 'a/b.dart';\nimport 'package:app/c.dart' if (dart.library.js) 'd.dart';");
     file('lib/a/b.dart', "export '../e.dart';");
     file('lib/c.dart', '');
     file('lib/d.dart', '');
     file('lib/e.dart', '');
+    file('packages/ui/lib/ui.dart', "export 'src/x.dart';");
+    file('packages/ui/lib/src/x.dart', '');
     file('lib/main_preview.dart', "import 'web_preview/preview_deck.dart';");
     final p = ProjectConfig.parse('entry: lib/main_preview.dart', dir.path);
     expect(checkRelease(p), contains('reaches 5 files'));
-    file('lib/e.dart', "import 'main_preview.dart';");
+    Matcher says(String s) => throwsA(isA<DeckError>().having((e) => e.message, 'message', contains(s)));
+    expect(() => checkRelease(p, ['lib/main_prod.dart']), says('There is no lib/main_prod.dart'));
+    file('lib/main_prod.dart', "import 'package:ui/ui.dart'; import 'package:yaml/yaml.dart';");
+    expect(checkRelease(p, ['lib/main_prod.dart']), contains('reaches 4 files'));
+    file('packages/ui/lib/src/x.dart', "import 'package:preview_deck/preview_deck.dart';");
     expect(
-      () => checkRelease(p),
-      throwsA(
-        isA<DeckError>().having(
-          (e) => e.message,
-          'chain',
-          contains('lib/main.dart -> lib/a/b.dart -> lib/e.dart'),
-        ),
-      ),
+      () => checkRelease(p, ['lib/main_prod.dart']),
+      says('packages/ui/lib/src/x.dart -> package:preview_deck/preview_deck.dart'),
     );
+    expect(checkRelease(p), contains('reaches 5 files'));
+    file('lib/e.dart', "import 'main_preview.dart';");
+    expect(() => checkRelease(p), says('lib/main.dart -> lib/a/b.dart -> lib/e.dart'));
+  });
+
+  test('init writes an entry for the widget that main.dart runs', () {
+    final dir = Directory.systemTemp.createTempSync('init');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/pubspec.yaml').writeAsStringSync('dev_dependencies:\n  preview_deck: any\n');
+    Directory('${dir.path}/lib').createSync();
+    final main = File('${dir.path}/lib/main.dart')..writeAsStringSync('void main() => runApp(const Shop());');
+    final entry = File('${dir.path}/lib/main_preview.dart');
+    expect(initApp(dir.path, ''), endsWith('Next: `pdeck up`.'));
+    expect(entry.readAsStringSync(), contains('app: () => const app.Shop(),'));
+    entry.deleteSync();
+    File('${dir.path}/preview_deck.yaml').deleteSync();
+    main.writeAsStringSync('void main() => runApp(Shop(api: api));');
+    expect(initApp(dir.path, ''), contains('TODO'));
+    expect(entry.readAsStringSync(), contains('// TODO'));
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'args.dart';
 import 'browser.dart';
@@ -60,6 +61,11 @@ class Daemon {
   var _busy = 0;
   var _quitting = false;
 
+  /// Commands can write files, so they need what only this user can read.
+  final _token = [
+    for (var i = 0; i < 16; i++) Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
+
   String get url => 'http://127.0.0.1:${_server.port}/';
 
   void _note(String s) => _log.writeln('${DateTime.now().toIso8601String().substring(11, 19)} $s');
@@ -71,9 +77,10 @@ class Daemon {
     final appPort = await _freePort(_server.port + 1);
     _app = FlutterApp(project, machine, appPort, _changed, _note);
     _pages = _remembered();
+    await Process.run('chmod', ['700', cache]);
     File(
       '$cache/daemon.json',
-    ).writeAsStringSync(jsonEncode({'pid': pid, 'port': _server.port, 'build': build}));
+    ).writeAsStringSync(jsonEncode({'pid': pid, 'port': _server.port, 'build': build, 'token': _token}));
     Timer.periodic(const Duration(seconds: 20), (_) => _rest());
     for (final s in [ProcessSignal.sigterm, ProcessSignal.sigint]) {
       s.watch().listen((_) => _quit());
@@ -149,6 +156,9 @@ class Daemon {
 
   Future<void> _serve(HttpRequest r) async {
     final res = r.response, host = r.headers.value('host') ?? '', origin = r.headers.value('origin');
+    if (host == 'localhost:${_server.port}' && r.method == 'GET' && r.uri.path == '/') {
+      return res.redirect(Uri.parse('http://127.0.0.1:${_server.port}/'));
+    }
     // Only this page and the command line; not some website in the same browser.
     if (host != '127.0.0.1:${_server.port}' || (origin != null && origin != 'http://$host')) {
       res.statusCode = 403;
@@ -176,6 +186,7 @@ class Daemon {
       case 'GET /api/events':
         return _listen(res);
       case 'POST /api/cmd':
+        if (r.headers.value('x-pdeck-token') != _token) break;
         final argv = ((jsonDecode(await utf8.decodeStream(r)) as List)).cast<String>();
         return _command(argv, res);
       case 'POST /api/awake':
@@ -352,7 +363,7 @@ class Daemon {
         (AppState.compiling, _) => 'Compiling',
         (_, (:final done, :final of)) => 'Picture ${done + 1} of $of',
         _ when n.tick < 4 => '',
-        _ => 'Still working, this computer is busy',
+        _ => 'Still working',
       };
       final kind = text.replaceAll(RegExp(r'\d+'), '');
       if (kind.isEmpty || (kind == told && n.tick % 10 != 0)) return;
@@ -383,6 +394,11 @@ class Daemon {
           final info = jsonDecode('${await tab.eval('pdeck.info()')}') as Map;
           _pages = [for (final p in info['pages'] as List) (p as Map).cast()];
           _states = (info['states'] as List).cast();
+          if (project.langs.length > 1 && info['speaks'] == false) {
+            throw DeckError(
+              '$configName has ${project.langs.length} languages, but ${project.entry} gives PreviewDeck no setLang to switch them.',
+            );
+          }
           File('$cache/pages.json').writeAsStringSync(jsonEncode(info));
         } finally {
           await tab.close();
@@ -687,7 +703,9 @@ class Daemon {
     final t = Stopwatch()..start();
     final bad = await _draw(For.command, combos);
     final got = combos.where((c) => !_shots.failed(c.key)).toList();
-    say('${got.length} pictures in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}');
+    say(
+      '${got.length} ${got.length == 1 ? 'picture' : 'pictures'} in ${t.elapsed.inSeconds} s, all in one: ${await _together(combos)}',
+    );
     bad.forEach(say);
     String all(Iterable<String> l) => l.toSet().join(', ');
     final over = got.where((c) => _shots.shots[c.key]?['over'] != null).toList();

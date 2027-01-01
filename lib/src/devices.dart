@@ -67,8 +67,8 @@ class Screen {
   Map<String, Object> toJson() => {'id': id, 'w': w, 'h': h, 'safe': safe};
 }
 
-/// Sizes come from Apple's device data; the foldable's safe area and crease
-/// have no published numbers and were measured in the simulator.
+/// Sizes come from Apple's device data, safe areas were checked against the
+/// presets of device_preview. The foldable's were measured in the simulator.
 const builtIn = [
   Device(
     'iphone',

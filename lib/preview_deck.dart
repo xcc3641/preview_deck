@@ -1,6 +1,9 @@
 /// The app side of the `pdeck` command: registers the pages worth looking at and
 /// answers the tool's questions (what is on screen, where is this button, what
-/// does not fit). Web debug builds only. Keep it out of `main.dart`.
+/// does not fit).
+///
+/// Use [PreviewDeck] in an entry of its own, such as `lib/main_preview.dart`.
+/// It works in web debug builds only. Keep it out of `lib/main.dart`.
 library;
 
 import 'dart:async';
@@ -16,30 +19,57 @@ import 'package:flutter/widgets.dart';
 
 /// One page in the overview.
 class DeckPage {
-  /// [open] runs on a freshly started app, with a context below the navigator.
-  /// Set [wait] when the page is only worth looking at once the returned future
-  /// completes; not for sheets and routes, whose futures complete on closing.
+  /// A page that [open] leads to, starting from a freshly started app.
   const DeckPage(this.id, this.title, this.open, {this.wait = false});
 
+  /// What the command line calls it: `pdeck open <id>`.
   final String id;
+
+  /// What people see under its picture.
   final String title;
+
+  /// Goes to the page, for example with `Navigator.push`. The context is the one
+  /// of the app's first navigator. Leave it empty for the page the app starts on.
   final FutureOr<void> Function(BuildContext context) open;
+
+  /// Whether the page is only worth looking at once the future of [open]
+  /// completes. Not for sheets and routes, whose futures complete on closing.
   final bool wait;
 }
 
 /// What an app tells the tool about itself.
+///
+/// ```dart
+/// void main() {
+///   WidgetsFlutterBinding.ensureInitialized();
+///   PreviewDeck(
+///     app: () => const MyApp(),
+///     pages: [
+///       DeckPage('home', 'Home', (context) {}),
+///       DeckPage('settings', 'Settings', (context) {
+///         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+///       }),
+///     ],
+///   ).run();
+/// }
+/// ```
 class PreviewDeck {
+  /// Describes the app; [run] starts it.
   const PreviewDeck({
     required this.pages,
-    required this.navigatorKey,
     required this.app,
+    this.navigatorKey,
     this.prepare,
     this.setLang,
     this.states = const {},
   });
 
+  /// The pages to show, in this order.
   final List<DeckPage> pages;
-  final GlobalKey<NavigatorState> navigatorKey;
+
+  /// The navigator whose context [DeckPage.open] gets. Only needed when that is
+  /// not the first one in the app.
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   /// Builds the whole app, providers included. Called again on every restart.
   final Widget Function() app;
@@ -48,6 +78,8 @@ class PreviewDeck {
   /// of that storage here, and skip first-run guides and launch popups.
   final FutureOr<void> Function()? prepare;
 
+  /// Switches the app to one of the `langs` in `preview_deck.yaml`. Needed once
+  /// there is more than one.
   final FutureOr<void> Function(String lang)? setLang;
 
   /// Switches such as `{'pro': (v) => setPro(v == '1')}`, used as `--set pro=1`.
@@ -60,6 +92,7 @@ class PreviewDeck {
   static ScrollBehavior get scrollBehavior =>
       const ScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet(), scrollbars: false);
 
+  /// Starts the app under the tool's control. Call it instead of `runApp`.
   Future<void> run() => _Bridge(this).run();
 }
 
@@ -155,12 +188,31 @@ class _Bridge {
       await app.states[key]?.call('$value');
     }
     await _binding.endOfFrame;
-    final ctx = app.navigatorKey.currentContext;
+    // An app may show something else first while it loads.
+    final patience = Stopwatch()..start();
+    var ctx = _navigator();
+    while (ctx == null && patience.elapsed.inSeconds < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      ctx = _navigator();
+    }
     if (ctx == null || !ctx.mounted) return 'the app did not start: ${_errors.firstOrNull ?? 'no navigator'}';
-    final opened = Future.sync(() => page.open(ctx));
+    final at = ctx;
+    final opened = Future.sync(() => page.open(at));
     page.wait ? await opened.timeout(const Duration(seconds: 30)) : unawaited(opened);
     await _settle();
     return '';
+  }
+
+  BuildContext? _navigator() {
+    if (app.navigatorKey case final key?) return key.currentContext;
+    BuildContext? found;
+    void look(Element e) {
+      if (found != null) return;
+      e is StatefulElement && e.state is NavigatorState ? found = e : e.visitChildren(look);
+    }
+
+    _binding.rootElement?.visitChildren(look);
+    return found;
   }
 
   /// Applies device, text size or language to the running app, state kept.
@@ -605,6 +657,7 @@ class _Bridge {
           for (final p in app.pages) {'id': p.id, 'title': p.title},
         ],
         'states': app.states.keys.toList(),
+        'speaks': app.setLang != null,
       })).toJS,
       open: ((String p) => reply(_open(_decode(p)))).toJS,
       change: ((String p) => reply(_change(_decode(p)))).toJS,

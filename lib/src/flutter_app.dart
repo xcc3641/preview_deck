@@ -42,6 +42,14 @@ class FlutterApp {
   }
 
   Future<void> _start() async {
+    if (!Directory('${project.root}/web').existsSync()) {
+      throw const DeckError('This app has no web/ folder. `flutter create . --platforms web` adds one.');
+    }
+    if (!File('${project.root}/${project.entry}').existsSync()) {
+      throw DeckError(
+        'There is no ${project.entry}. Write it as the README shows, or fix `entry:` in $configName.',
+      );
+    }
     _checkMemory();
     Process? gate;
     try {
@@ -76,9 +84,9 @@ class FlutterApp {
     final command = [
       if (machine.nice > 0) ...['nice', '-n', '${machine.nice}'],
       ...machine.flutter.split(' '),
-      ...['run', '--machine', '-d', 'web-server', '--web-hostname', '127.0.0.1', '--web-port', '$port'],
-      '--no-web-resources-cdn',
-      ...project.flutterArgs,
+      ...['run', ...project.flutterArgs, '--machine', '--no-web-resources-cdn'],
+      // Last, so that no argument of the app can open it to the network.
+      ...['-d', 'web-server', '--web-hostname', '127.0.0.1', '--web-port', '$port'],
       ...['-t', project.entry],
     ];
     _said.clear();
