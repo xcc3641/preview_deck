@@ -1,12 +1,13 @@
 # Example
 
-A small app with a list, a page with a slider and a field, and a sheet that is
-too wide in German at large text.
+A tea timer with six pages in four languages. `lib/main.dart` and `lib/words.dart` are the app;
+`lib/main_preview.dart` and `preview_deck.yaml` are all that was added to preview it.
 
 ```sh
-dart run ../bin/pdeck.dart up
-dart run ../bin/pdeck.dart open brew --lang de
-dart run ../bin/pdeck.dart sheet
+pdeck up
+pdeck open brew --lang de
+pdeck tap "Timer starten"
+pdeck sheet --lang all
 ```
 
-`lib/main.dart` is the app. `lib/main_preview.dart` and `preview_deck.yaml` are all that was added.
+The shop is too wide in German, on purpose. `pdeck sheet --lang de` finds it.

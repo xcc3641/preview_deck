@@ -1,5 +1,5 @@
 name: preview_deck_example
-description: A three-page app set up for preview_deck.
+description: A six-page app set up for preview_deck.
 publish_to: none
 
 environment:

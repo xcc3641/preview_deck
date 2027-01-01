@@ -2,6 +2,8 @@ name: Tea
 entry: lib/main_preview.dart
 devices:
   - iphone
-  - iphone-se
-langs: [en, de]
-text: [1, 1.5]
+  # - iphone-se
+  # - ipad
+  # - duo
+langs: [en, de, fr, ja]
+text: [1] # [1, 1.5] adds large text
