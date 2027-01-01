@@ -1,9 +1,10 @@
 name: preview_deck
 description: >-
-  See every page of a Flutter app at once, click through one live device, and
-  let coding agents drive the same UI by button name from one `pdeck` command.
+  See every page of a Flutter app at once, in every language, without a
+  simulator. Coding agents use the same pages by button name with `pdeck`.
 version: 0.1.0
-# repository: set this when the package gets a public home.
+repository: https://github.com/xcc3641/preview_deck
+issue_tracker: https://github.com/xcc3641/preview_deck/issues
 topics: [preview, ui, devtools, web]
 
 environment:
@@ -24,3 +25,9 @@ executables:
 
 platforms:
   web:
+
+screenshots:
+  - description: Every page of an app, with the one marked whose text does not fit.
+    path: doc/overview.webp
+  - description: One page in four languages, side by side.
+    path: doc/languages.webp

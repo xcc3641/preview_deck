@@ -1,10 +1,10 @@
 ## 0.1.0
 
-- Switch the language on the page and with `pdeck lang`, state kept.
-- One page in every language side by side, also with `pdeck sheet <page> --lang all`.
-- Pictures are taken when somebody looks at them; the rest on request.
-- Finds words broken in the middle and text under the edge of a button.
-- Overview of every page with overflow marks and a picture from before the change.
-- One live device with iPhone, iPhone SE, iPad and foldable frames.
-- `pdeck` command for agents: open, see, tap, type, drag, scroll, reload, shot, sheet.
-- `pdeck check` keeps preview code out of releases.
+First release.
+
+- One page that shows every page of an app, marks what does not fit and keeps a
+  picture from before the change.
+- One page in every language side by side.
+- The running app in iPhone, iPhone SE, iPad and foldable frames, or in your own size.
+- The `pdeck` command: open, see, tap, type, drag, scroll, lang, reload, shot, sheet.
+- `pdeck init` sets up an app; `pdeck check` keeps the preview out of releases.
