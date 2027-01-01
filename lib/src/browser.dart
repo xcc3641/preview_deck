@@ -123,10 +123,11 @@ class Browser {
     if (!alive) return Future.error(const DeckError('The browser closed.'));
     final id = ++_id, c = Completer<Map<String, Object?>>();
     _waiting[id] = c;
-    _process.stdin.add([
-      ...utf8.encode(jsonEncode({'id': id, 'method': method, 'params': params, 'sessionId': ?session})),
-      0,
-    ]);
+    _process.stdin.add(
+      utf8.encode(
+        '${jsonEncode({'id': id, 'method': method, 'params': params, 'sessionId': ?session})}\u0000',
+      ),
+    );
     return c.future.timeout(
       const Duration(seconds: 40),
       onTimeout: () {

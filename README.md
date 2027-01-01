@@ -142,7 +142,7 @@ accessibility name are listed by where they are written, such as
 | `pdeck open <page>` | fresh start on that page. Also takes `--device ipad`, `--rotate`, `--lang de`, `--text 1.5`, `--set name=value`; what you leave out is the default |
 | `pdeck see` | what is on screen |
 | `pdeck tap "<name>"` | `"<name>#2"` is the second one of that name |
-| `pdeck type "<field>" "<text>"` | |
+| `pdeck type "<field>" "<text>"` | replaces what the field holds |
 | `pdeck drag "<name>" <dx> [<dy>]` | |
 | `pdeck scroll <dy>` | `400` goes down the page |
 | `pdeck lang [de]` | the open page in another language, state kept |

@@ -5,18 +5,23 @@ import 'config.dart';
 
 const _marker = 'preview_deck.bridge';
 
-/// The list of packages, in the app or, in a workspace, in a folder above it.
+/// The list of packages, in the app or, in a workspace, in a folder above it. One
+/// that does not know this app belongs to something else.
 File? _packageConfig(String root) {
   for (var d = Directory(root); ; d = d.parent) {
     final f = File('${d.path}/.dart_tool/package_config.json');
-    if (f.existsSync()) return f;
+    if (f.existsSync()) {
+      final all = (jsonDecode(f.readAsStringSync()) as Map)['packages'] as List;
+      if (all.cast<Map<Object?, Object?>>().any((p) => _rootOf(p, f) == Uri.directory(root))) return f;
+    }
     if (d.parent.path == d.path) return null;
   }
 }
 
 /// Where packages live: this app itself and the ones that are folders on this
-/// computer. Packages from a server or the SDK cannot import the app's preview code.
-Map<String, String> _localPackages(String root) {
+/// computer. Empty for those from a server or the SDK, which cannot import the
+/// app's preview code.
+Map<String, String> _packages(String root) {
   final f = _packageConfig(root);
   if (f == null) throw const DeckError('Run `flutter pub get` first.');
   final all = jsonDecode(f.readAsStringSync()) as Map;
@@ -26,9 +31,10 @@ Map<String, String> _localPackages(String root) {
   ];
   return {
     for (final p in (all['packages'] as List).cast<Map<Object?, Object?>>())
-      if (_rootOf(p, f) case final at
-          when !elsewhere.any('$at'.startsWith) && !'$at'.contains('/.pub-cache/'))
-        '${p['name']}': at.resolve('${p['packageUri'] ?? 'lib/'}').toFilePath(),
+      if (_rootOf(p, f) case final at)
+        '${p['name']}': elsewhere.any('$at'.startsWith) || '$at'.contains('/.pub-cache/')
+            ? ''
+            : at.resolve('${p['packageUri'] ?? 'lib/'}').toFilePath(),
   };
 }
 
@@ -68,20 +74,23 @@ Uri _rootOf(Map<Object?, Object?> package, File config) {
     for (final d in directive.allMatches(_plain(code))) {
       // Every quoted name, so both sides of a conditional import count.
       for (final q in RegExp(r'''['"]([^'"]+)['"]''').allMatches(d[1]!)) {
-        final uri = Uri.parse(q[1]!), here = packages[uri.pathSegments.firstOrNull];
+        final uri = Uri.parse(q[1]!);
+        final package = uri.scheme == 'package' ? packages[uri.pathSegments.first] : null;
+        final here = package == '' ? null : package;
         final path = switch (uri.scheme) {
           'package' when here != null => Uri.file(
             here,
           ).resolve(uri.pathSegments.skip(1).join('/')).toFilePath(),
           // A leading slash means the package's own lib folder.
           '' when q[1]!.startsWith('/') =>
-            '${packages.values.firstWhere(at.startsWith, orElse: () => '')}${q[1]!.substring(1)}',
+            '${packages.values.firstWhere((p) => p != '' && at.startsWith(p), orElse: () => '')}${q[1]!.substring(1)}',
           '' => Uri.file(at).resolveUri(uri).toFilePath(),
           _ => '$uri',
         };
         if (from.containsKey(path)) continue;
         from[path] = at;
         if (uri.scheme == '' || here != null) todo.add(path);
+        if (uri.scheme == 'package' && package == null) missing.add(path);
       }
     }
   }
@@ -92,7 +101,7 @@ Uri _rootOf(Map<Object?, Object?> package, File config) {
 /// [what] holds entries (`.dart`, else `lib/main.dart`) and folders with a finished build.
 String checkRelease(ProjectConfig p, [List<String> what = const []]) {
   final entries = what.where((w) => w.endsWith('.dart')).toList(), lines = <String>[];
-  final packages = _localPackages(p.root);
+  final packages = _packages(p.root);
   String full(String path) => Uri.directory(p.root).resolve(path).toFilePath();
   String short(String path) => path.startsWith('${p.root}/') ? path.substring(p.root.length + 1) : path;
   final own = packages.remove('preview_deck');
@@ -107,7 +116,7 @@ String checkRelease(ProjectConfig p, [List<String> what = const []]) {
           preview.contains(f) ||
           marked.contains(f) ||
           f.startsWith('package:preview_deck/') ||
-          (own != null && f.startsWith(own));
+          (own != null && own != '' && f.startsWith(own));
       if (!bad) continue;
       final chain = [short(f)];
       for (var at = all[f]; at != null; at = all[at]) {

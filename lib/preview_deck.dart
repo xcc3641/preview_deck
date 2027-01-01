@@ -210,7 +210,8 @@ class _Bridge {
     final opened = Future.sync(() => page.open(at)).then<void>(
       (_) {},
       onError: (Object e, StackTrace s) {
-        broke = e;
+        // See [_error]: no fault of the page.
+        if (e is! MissingPluginException) broke = e;
         _error(e, s);
       },
     );

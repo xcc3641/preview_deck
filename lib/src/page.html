@@ -390,8 +390,12 @@ function sharp(){
 sharp();
 addEventListener('hashchange',()=>S&&set(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))));
 const awake=()=>{if(!document.hidden)fetch('/api/awake?mode='+v.m,{method:'POST'}).catch(()=>{})};setInterval(awake,60000);
-async function refresh(){S=await fetch('/api/state').then(r=>r.json());
-  S.failed=new Set(Object.keys(S.shots).filter(k=>S.shots[k].failed));S.failed.forEach(k=>delete S.shots[k]);if(!S.progress)soon.clear();if(!S.pages.length)return;tidy();draw()}
+const listed=()=>JSON.stringify([S?.pages.map(p=>p.id),S?.langs]);
+async function refresh(){const had=S&&listed();S=await fetch('/api/state').then(r=>r.json());
+  S.failed=new Set(Object.keys(S.shots).filter(k=>S.shots[k].failed));S.failed.forEach(k=>delete S.shots[k]);if(!S.progress)soon.clear();if(!S.pages.length)return;tidy();
+  // New pages came while somebody is looking.
+  if(had&&had!==listed()&&S.app==='ready')want();
+  draw()}
 function listen(){
   const e=new EventSource('/api/events');
   e.onopen=async()=>{$('lost').hidden=true;await refresh();if(live.note?.text===T.off&&v.m==='one'&&!document.hidden){live.note=null;liveStart()}};

@@ -164,6 +164,12 @@ void main() {
 
     write('apps/one/lib/main.dart', "import 'package:web/web.dart';\nimport 'package:far/far.dart';");
     expect(checkRelease(p), contains('reaches 3 files'));
+    // A package may be called like a library of Dart.
+    write('apps/one/lib/main.dart', "import 'dart:far';\nimport 'package:gone/gone.dart';");
+    expect(() => checkRelease(p), says('uses package:gone/gone.dart, which is not there'));
+    write('apps/one/lib/main.dart', "import 'dart:far';");
+    expect(checkRelease(p), contains('reaches 2 files'));
+    expect(() => checkRelease(ProjectConfig.parse('', '${dir.path}/apps/two')), says('flutter pub get'));
     write('apps/one/lib/main.dart', "import '/main_preview.dart';");
     expect(() => checkRelease(p), says('lib/main.dart -> lib/main_preview.dart'));
     write('apps/one/lib/main.dart', "import 'package:far/far.dart';");

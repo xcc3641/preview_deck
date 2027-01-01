@@ -78,7 +78,7 @@ class Daemon {
   void _note(String s) => _log.writeln('${DateTime.now().toIso8601String().substring(11, 19)} $s');
 
   Future<void> run() async {
-    if (!await _alone()) return _note('another service of this app is running');
+    if (!await _alone()) return; // Another service of this app is running, and the log is its.
     // A crash can leave our browser behind, and it would lock its profile.
     try {
       await Process.run('pkill', ['-f', '--', RegExp.escape('--user-data-dir=$cache/browser')]);
@@ -119,10 +119,14 @@ class Daemon {
   void _stopLeftover() {
     final old = _compiler.existsSync() ? int.tryParse(_compiler.readAsStringSync()) : null;
     if (old == null) return;
-    final what = '${Process.runSync('ps', ['-p', '$old', '-o', 'command=']).stdout}';
-    // The number may belong to something else by now.
-    if (what.contains('web-server') && what.contains(project.entry)) Process.killPid(old);
     _compiler.deleteSync();
+    try {
+      final what = '${Process.runSync('ps', ['-p', '$old', '-o', 'command=']).stdout}';
+      // The number may belong to something else by now.
+      if (what.contains('web-server') && what.contains(project.entry)) Process.killPid(old);
+    } on ProcessException {
+      _note('no ps here');
+    }
   }
 
   /// Two commands at once may both start a service. The lock lasts as long as
@@ -198,8 +202,9 @@ class Daemon {
     await _launching?.then((_) {}, onError: (_) {});
     await _closeBrowser();
     await _app.stop();
-    final f = File('$cache/daemon.json');
-    if (f.existsSync()) f.deleteSync();
+    for (final f in [File('$cache/daemon.json'), _compiler]) {
+      if (f.existsSync()) f.deleteSync();
+    }
     exit(0);
   }
 
@@ -435,23 +440,20 @@ class Daemon {
   Future<void> _up(void Function(String) say, {bool quiet = false}) async {
     final was = _app.state, t = Stopwatch()..start();
     await _app.start();
-    if (_pages.isEmpty || was != AppState.ready) {
-      await _agent(_readPages);
-    } else if (_entryTime() == _entryRead) {
-      _checkSpeaks();
-    }
+    if (_pages.isEmpty || was != AppState.ready) await _agent(_readPages);
     if (quiet) return;
     say(was == AppState.ready ? 'Already running.' : 'Compiled and running (${t.elapsed.inSeconds} s).');
     say(_status());
+    _checkSpeaks(project.langs);
   }
 
-  /// Compiling is not enough: makes sure a page really comes up, and asks the
-  /// app what it has.
+  /// Compiling is not enough: makes sure the app really comes up, and asks what it
+  /// has. Opens no page, as one that is broken must not stand in the way.
   Future<void> _readPages() async {
     final read = _entryTime();
     final tab = await _load(
       _browserPage({
-        'page': _pages.firstOrNull?['id'] ?? '',
+        'page': '',
         'lang': project.langs.first,
         'text': 1,
         'pad': [0, 0, 0, 0],
@@ -471,14 +473,14 @@ class Daemon {
     } finally {
       await tab.close();
     }
-    _checkSpeaks();
     _changed();
   }
 
-  void _checkSpeaks() {
-    if (_speaks || project.langs.length < 2) return;
+  void _checkSpeaks(Iterable<String> langs) {
+    if (_speaks || langs.every((l) => l == project.langs.first)) return;
     throw DeckError(
-      '$configName lists ${project.langs.length} languages, but the app cannot switch: give `setLang` to PreviewDeck.',
+      '$configName lists ${project.langs.length} languages, but the app cannot switch: give `setLang` to PreviewDeck, '
+      'then `pdeck reload --full`.',
     );
   }
 
@@ -585,6 +587,7 @@ class Daemon {
         if (!project.langs.contains(now.lang)) {
           throw DeckError('No language "${now.lang}". Have: ${project.langs.join(', ')}');
         }
+        _checkSpeaks([now.lang]);
         await _ask(tab, 'pdeck.change(${jsonEncode(jsonEncode(now.params))})');
         _at = now;
         await _look(tab);
@@ -731,6 +734,7 @@ class Daemon {
     final c = Combo(page, device.screen(turned: turned), a.langs(project).first, a.texts([1]).first, a.set);
     // A new page every time: no static variables left over, and hot reload loses its
     // connection when a page navigates in place.
+    _checkSpeaks([c.lang]);
     await _closeTab();
     _at = null;
     final tab = _tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h);
@@ -746,7 +750,6 @@ class Daemon {
     // Hot reload does not run `main` again, so new pages would not show up.
     final t = Stopwatch()..start(), edited = _entryRead != null && _entryTime() != _entryRead;
     final full = edited || a.on.contains('full');
-    if (!full) _checkSpeaks();
     final tab = _tab, before = _seen;
     final why = await _app.reload(full: full);
     if (why != null) throw DeckError('Not reloaded, the old code is still showing.\n$why');
@@ -765,6 +768,7 @@ class Daemon {
       '${edited ? ', as ${project.entry} changed' : ''}.${_tab == null ? ' No page is open.' : ''}',
     );
     if (edited) say('Pages: ${_pages.map((p) => '${p['id']} (${p['title']})').join(', ')}');
+    _checkSpeaks(project.langs);
     if (_tab case final tab?) {
       if (before.isNotEmpty) say(difference(before, await _look(tab)));
       (await _trouble(tab)).forEach(say);
@@ -787,6 +791,7 @@ class Daemon {
                   in d.crease && a.values['device']?.contains(d.id) == true ? [d.screen()] : d.screens)
                 Combo(p, s, l, t, a.set),
     ];
+    _checkSpeaks(combos.map((c) => c.lang));
     final t = Stopwatch()..start();
     final bad = await _draw(For.command, combos);
     final got = combos.where((c) => !_shots.failed(c.key)).toList();
