@@ -5,17 +5,40 @@ import 'config.dart';
 
 const _marker = 'preview_deck.bridge';
 
+/// The list of packages, in the app or, in a workspace, in a folder above it.
+File? _packageConfig(String root) {
+  for (var d = Directory(root); ; d = d.parent) {
+    final f = File('${d.path}/.dart_tool/package_config.json');
+    if (f.existsSync()) return f;
+    if (d.parent.path == d.path) return null;
+  }
+}
+
 /// Where packages live: this app itself and the ones that are folders on this
-/// computer. Packages from a server cannot import the app's preview code.
+/// computer. Packages from a server or the SDK cannot import the app's preview code.
 Map<String, String> _localPackages(String root) {
-  final f = File('$root/.dart_tool/package_config.json');
-  if (!f.existsSync()) throw const DeckError('Run `flutter pub get` first.');
+  final f = _packageConfig(root);
+  if (f == null) throw const DeckError('Run `flutter pub get` first.');
+  final all = jsonDecode(f.readAsStringSync()) as Map;
+  final elsewhere = [
+    for (final key in ['pubCache', 'flutterRoot'])
+      if (all[key] case final String uri) uri.endsWith('/') ? uri : '$uri/',
+  ];
   return {
-    for (final p in (jsonDecode(f.readAsStringSync()) as Map)['packages'] as List)
-      if (!'${(p as Map)['rootUri']}'.contains(':'))
-        '${p['name']}': _rootOf(p, f).resolve('${p['packageUri'] ?? 'lib/'}').toFilePath(),
+    for (final p in (all['packages'] as List).cast<Map<Object?, Object?>>())
+      if (_rootOf(p, f) case final at
+          when !elsewhere.any('$at'.startsWith) && !'$at'.contains('/.pub-cache/'))
+        '${p['name']}': at.resolve('${p['packageUri'] ?? 'lib/'}').toFilePath(),
   };
 }
+
+/// Takes out comments and texts over several lines, where an import is none.
+String _plain(String code) => code.replaceAllMapped(
+  RegExp(
+    r"""'''[\s\S]*?'''|"{3}[\s\S]*?"{3}|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*[\s\S]*?\*/""",
+  ),
+  (m) => RegExp('^(\'(?!\'\')|"(?!""))').hasMatch(m[0]!) ? m[0]! : ' ',
+);
 
 Uri _rootOf(Map<Object?, Object?> package, File config) {
   final uri = '${package['rootUri']}';
@@ -24,13 +47,25 @@ Uri _rootOf(Map<Object?, Object?> package, File config) {
 
 /// Files reachable from [entry] by import, export and part, with who pulled each
 /// in. Files are absolute paths, packages from elsewhere stay `package:` names.
-Map<String, String?> reachable(String entry, Map<String, String> packages) {
-  final from = <String, String?>{entry: null}, todo = [entry];
-  final directive = RegExp(r'''(?<=^|;)\s*(?:import|export|part)\s+([^;]*);''', multiLine: true);
+/// Also those that are not there, and those that hold the preview's marker.
+({Map<String, String?> from, List<String> missing, Set<String> marked}) reachable(
+  String entry,
+  Map<String, String> packages,
+) {
+  final from = <String, String?>{entry: null}, todo = [entry], missing = <String>[], marked = <String>{};
+  final directive = RegExp(
+    r'''(?<=^|;)\s*(?:import|export|part(?:\s+of)?)\s*(?=['"])([^;]*);''',
+    multiLine: true,
+  );
   while (todo.isNotEmpty) {
     final at = todo.removeLast(), f = File(at);
-    if (!f.existsSync()) continue;
-    for (final d in directive.allMatches(f.readAsStringSync())) {
+    if (!f.existsSync()) {
+      missing.add(at);
+      continue;
+    }
+    final code = f.readAsStringSync();
+    if (code.contains("'$_marker'")) marked.add(at);
+    for (final d in directive.allMatches(_plain(code))) {
       // Every quoted name, so both sides of a conditional import count.
       for (final q in RegExp(r'''['"]([^'"]+)['"]''').allMatches(d[1]!)) {
         final uri = Uri.parse(q[1]!), here = packages[uri.pathSegments.firstOrNull];
@@ -38,6 +73,9 @@ Map<String, String?> reachable(String entry, Map<String, String> packages) {
           'package' when here != null => Uri.file(
             here,
           ).resolve(uri.pathSegments.skip(1).join('/')).toFilePath(),
+          // A leading slash means the package's own lib folder.
+          '' when q[1]!.startsWith('/') =>
+            '${packages.values.firstWhere(at.startsWith, orElse: () => '')}${q[1]!.substring(1)}',
           '' => Uri.file(at).resolveUri(uri).toFilePath(),
           _ => '$uri',
         };
@@ -47,7 +85,7 @@ Map<String, String?> reachable(String entry, Map<String, String> packages) {
       }
     }
   }
-  return from;
+  return (from: from, missing: missing, marked: marked);
 }
 
 /// Passes, or throws with the chain of imports that lets preview code in.
@@ -63,16 +101,25 @@ String checkRelease(ProjectConfig p, [List<String> what = const []]) {
     if (!File(full(entry)).existsSync()) {
       throw DeckError('There is no $entry. Name the entry you release: `pdeck check lib/main_prod.dart`.');
     }
-    final all = reachable(full(entry), packages);
+    final (from: all, :missing, :marked) = reachable(full(entry), packages);
     for (final f in all.keys) {
       final bad =
-          preview.contains(f) || f.startsWith('package:preview_deck/') || (own != null && f.startsWith(own));
+          preview.contains(f) ||
+          marked.contains(f) ||
+          f.startsWith('package:preview_deck/') ||
+          (own != null && f.startsWith(own));
       if (!bad) continue;
       final chain = [short(f)];
       for (var at = all[f]; at != null; at = all[at]) {
         chain.add(short(at));
       }
       throw DeckError('Preview code would ship: ${chain.reversed.join(' -> ')}');
+    }
+    // What it imports is unknown, so this is no proof.
+    if (missing.firstOrNull case final f?) {
+      throw DeckError(
+        '${short(all[f]!)} uses ${short(f)}, which is not there. Generate or fetch it first, then check again.',
+      );
     }
     lines.add('$entry reaches ${all.length} files, none of them preview code.');
   }
@@ -107,8 +154,8 @@ String _copyOf(String original) => '$_header${File(original).readAsStringSync()}
 /// Says so when the app side differs from the tool's, as a copy or as a package.
 String? staleBridge(ProjectConfig p, String original) {
   if (p.bridge == null) {
-    final packages = File('${p.root}/.dart_tool/package_config.json');
-    if (!packages.existsSync()) return null;
+    final packages = _packageConfig(p.root);
+    if (packages == null) return null;
     final ours = ((jsonDecode(packages.readAsStringSync()) as Map)['packages'] as List)
         .cast<Map<Object?, Object?>>()
         .where((m) => m['name'] == 'preview_deck')
@@ -131,8 +178,15 @@ String? staleBridge(ProjectConfig p, String original) {
 
 String syncBridge(ProjectConfig p, String original) {
   if (p.bridge == null) return 'This app uses the package itself; nothing to copy.';
+  final to = Uri.directory(p.root).resolve(p.bridge!).toFilePath(), old = File(to);
+  if (!to.startsWith('${p.root}/') || !to.endsWith('.dart')) {
+    throw DeckError('`bridge: ${p.bridge}` must be a .dart file inside the app.');
+  }
   if (staleBridge(p, original) == null) return '${p.bridge} is up to date.';
-  File('${p.root}/${p.bridge}')
+  if (old.existsSync() && !old.readAsStringSync().startsWith('// Copied from preview_deck')) {
+    throw DeckError('${p.bridge} is not a copy of the bridge, so it was not replaced.');
+  }
+  old
     ..createSync(recursive: true)
     ..writeAsStringSync(_copyOf(original));
   return 'Copied ${p.bridge}.';
@@ -164,7 +218,7 @@ text: [1] # [1, 1.5] adds large text
   if (File('$dir/$entry').existsSync()) return [...said, 'Next: `pdeck up`.'].join('\n');
   final main = File('$dir/lib/main.dart');
   final app = main.existsSync()
-      ? RegExp(r'runApp\(\s*(?:const\s+)?([A-Z]\w*)\(\s*\)').firstMatch(main.readAsStringSync())?.group(1)
+      ? RegExp(r'runApp\(\s*((?:const\s+)?)([A-Z]\w*)\(\s*\)').firstMatch(main.readAsStringSync())
       : null;
   File('$dir/$entry')
     ..createSync(recursive: true)
@@ -177,7 +231,7 @@ import 'main.dart' as app;
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   PreviewDeck(
-    ${app == null ? '// TODO: what main.dart gives to runApp.\n    ' : ''}app: () => const app.${app ?? 'MyApp'}(),
+    ${app == null ? '// TODO: what main.dart gives to runApp.\n    ' : ''}app: () => ${app?[1] ?? 'const '}app.${app?[2] ?? 'MyApp'}(),
     pages: [
       DeckPage('home', 'Home', (context) {}),
       // One line for each page worth looking at:

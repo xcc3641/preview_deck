@@ -1,21 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'config.dart';
 
 /// A browser without a window, spoken to over the DevTools protocol. Its
 /// profile is its own, so it never touches the person's browser.
 ///
-/// To drive another browser, replace [launch]: anything that answers the
-/// protocol on a web socket works.
+/// The protocol runs over pipes: on a port, every user of this computer could
+/// read files through it. The browser also ends by itself when we are gone.
 class Browser {
-  Browser._(this._process, this._socket) {
-    _socket.listen(_receive, onDone: _closed, onError: (_) => _closed());
+  Browser._(this._process) {
+    _process.stdout.listen(_receive, onDone: _closed, onError: (_) => _closed());
+    unawaited(_process.stderr.drain<void>());
+    unawaited(_process.stdin.done.then((_) {}, onError: (_) => _closed()));
   }
 
   final Process _process;
-  final WebSocket _socket;
+
+  /// The beginning of a message whose end has not come yet.
+  final _part = BytesBuilder(copy: false);
   final _waiting = <int, Completer<Map<String, Object?>>>{};
   var _id = 0;
   var alive = true;
@@ -46,9 +51,13 @@ class Browser {
   }
 
   static Future<Browser> launch(String exe, String profile) async {
-    final p = await Process.start(exe, [
+    // Chrome reads commands from file 3 and answers on file 4.
+    final p = await Process.start('/bin/sh', [
+      '-c',
+      r'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null',
+      exe,
       '--headless=new',
-      '--remote-debugging-port=0',
+      '--remote-debugging-pipe',
       '--user-data-dir=$profile',
       '--no-first-run',
       '--no-default-browser-check',
@@ -63,27 +72,32 @@ class Browser {
       '--disable-backgrounding-occluded-windows',
       'about:blank',
     ]);
-    final url = Completer<String>();
-    unawaited(p.stdout.drain<void>());
-    p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
-      final m = RegExp(r'ws://\S+').firstMatch(l);
-      if (m != null && !url.isCompleted) url.complete(m[0]);
-    });
-    unawaited(
-      p.exitCode.then((c) {
-        if (!url.isCompleted) url.completeError(DeckError('Chrome stopped at once (exit $c).'));
-      }),
-    );
+    final browser = Browser._(p);
     try {
-      return Browser._(p, await WebSocket.connect(await url.future.timeout(const Duration(seconds: 20))));
+      await browser.send('Browser.getVersion').timeout(const Duration(seconds: 20));
+      return browser;
     } on TimeoutException {
       p.kill();
       throw const DeckError('Chrome did not start within 20 seconds.');
+    } on DeckError {
+      p.kill();
+      throw DeckError('Chrome stopped at once (exit ${await p.exitCode}).');
     }
   }
 
-  void _receive(Object? data) {
-    final m = (jsonDecode(data as String) as Map).cast<String, Object?>();
+  /// Messages end with a zero byte and arrive in pieces.
+  void _receive(List<int> data) {
+    var from = 0;
+    for (var end = data.indexOf(0); end >= 0; end = data.indexOf(0, from)) {
+      _part.add(data.sublist(from, end));
+      _answer(utf8.decode(_part.takeBytes()));
+      from = end + 1;
+    }
+    if (from < data.length) _part.add(data.sublist(from));
+  }
+
+  void _answer(String text) {
+    final m = (jsonDecode(text) as Map).cast<String, Object?>();
     final c = _waiting.remove(m['id']);
     if (c == null) return;
     if (m['error'] case {'message': final String why}) {
@@ -109,7 +123,10 @@ class Browser {
     if (!alive) return Future.error(const DeckError('The browser closed.'));
     final id = ++_id, c = Completer<Map<String, Object?>>();
     _waiting[id] = c;
-    _socket.add(jsonEncode({'id': id, 'method': method, 'params': params, 'sessionId': ?session}));
+    _process.stdin.add([
+      ...utf8.encode(jsonEncode({'id': id, 'method': method, 'params': params, 'sessionId': ?session})),
+      0,
+    ]);
     return c.future.timeout(
       const Duration(seconds: 40),
       onTimeout: () {

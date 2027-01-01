@@ -74,8 +74,9 @@ class PreviewDeck {
   /// Builds the whole app, providers included. Called again on every restart.
   final Widget Function() app;
 
-  /// Runs before every start, after browser storage was cleared. Reload caches
-  /// of that storage here, and skip first-run guides and launch popups.
+  /// Runs before every start, after `localStorage` was cleared, which is where
+  /// `shared_preferences` lives. Reload caches of it here, reset what else the app
+  /// stores (IndexedDB is kept), and skip first-run guides and launch popups.
   final FutureOr<void> Function()? prepare;
 
   /// Switches the app to one of the `langs` in `preview_deck.yaml`. Needed once
@@ -86,6 +87,8 @@ class PreviewDeck {
   final Map<String, FutureOr<void> Function(String value)> states;
 
   /// True when the page was opened by the `pdeck` tool.
+  /// For an app that has a web entry of its own already:
+  /// `if (PreviewDeck.on) return deck.run();`
   static bool get on => kDebugMode && Uri.base.queryParameters.containsKey('pdeck');
 
   /// Lets a mouse drag lists the way a finger does. Pass it to your `MaterialApp`.
@@ -93,7 +96,13 @@ class PreviewDeck {
       const ScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet(), scrollbars: false);
 
   /// Starts the app under the tool's control. Call it instead of `runApp`.
-  Future<void> run() => _Bridge(this).run();
+  /// Opened in any other way, and in release builds, it only starts the app.
+  Future<void> run() async {
+    if (on) return _Bridge(this).run();
+    // The marker has to survive in a release build, for `pdeck check` to find.
+    debugPrint('$_marker: not opened by pdeck, starting the app alone');
+    runApp(app());
+  }
 }
 
 /// Marks a bundle that contains preview code; `pdeck check` searches for it.
@@ -683,9 +692,16 @@ class _Bridge {
 
   // ---------------------------------------------------------------- inside the preview page
 
-  bool get _inFrame => !(_window.parent as JSAny).strictEquals(_window as JSAny).toDart;
+  /// The preview page around this frame, or empty. Another site could put the app
+  /// into a frame as well, and gets no say.
+  late final String _page = () {
+    if ((_window.parent as JSAny).strictEquals(_window as JSAny).toDart) return '';
+    final from = Uri.tryParse(_document.referrer);
+    return from != null && from.isScheme('http') && from.host == '127.0.0.1' ? from.origin : '';
+  }();
+  bool get _inFrame => _page.isNotEmpty;
 
-  void _tellParent(Map<String, Object?> m) => _window.parent.postMessage(jsonEncode(m).toJS, '*');
+  void _tellParent(Map<String, Object?> m) => _window.parent.postMessage(jsonEncode(m).toJS, _page);
 
   void _followParent() {
     final say = _tellParent;
@@ -720,6 +736,8 @@ class _Bridge {
 
 @JS('window')
 external _Window get _window;
+@JS('document')
+external _Document get _document;
 @JS('localStorage')
 external _Storage get _storage;
 @JS('pdeck')
@@ -729,6 +747,9 @@ extension type _Window(JSObject _) implements JSObject {
   external _Window get parent;
   external void postMessage(JSAny? message, String origin);
   external void addEventListener(String type, JSFunction listener);
+}
+extension type _Document(JSObject _) implements JSObject {
+  external String get referrer;
 }
 extension type _Storage(JSObject _) implements JSObject {
   external void clear();

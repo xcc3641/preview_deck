@@ -85,16 +85,19 @@ class FlutterApp {
       if (machine.nice > 0) ...['nice', '-n', '${machine.nice}'],
       ...machine.flutter.split(' '),
       ...['run', ...project.flutterArgs, '--machine', '--no-web-resources-cdn'],
-      // Last, so that no argument of the app can open it to the network.
+      // Last, so that no argument of the app can open it to the network; `--` is refused.
       ...['-d', 'web-server', '--web-hostname', '127.0.0.1', '--web-port', '$port'],
       ...['-t', project.entry],
     ];
     _said.clear();
-    final p = _process = await Process.start(
-      command.first,
-      command.sublist(1),
-      workingDirectory: project.root,
-    );
+    final Process p;
+    try {
+      p = _process = await Process.start(command.first, command.sublist(1), workingDirectory: project.root);
+    } on ProcessException catch (e) {
+      throw DeckError(
+        'Could not run `${machine.flutter}`: ${e.message}. Set `flutter:` in ${MachineConfig.path}.',
+      );
+    }
     final up = Completer<void>();
     void fail() {
       if (!up.isCompleted) up.completeError(DeckError('The app does not compile.\n${complaints()}'));

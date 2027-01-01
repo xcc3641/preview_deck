@@ -52,7 +52,10 @@ class ShotStore {
   Map<String, Map<String, Object?>> shots = {};
 
   File get _index => File('$dir/index.json');
-  String path(String key, {bool before = false}) => '$dir/$key${before ? '.before' : ''}.webp';
+  String path(String key, {bool before = false}) => file('$key${before ? '.before' : ''}.webp');
+
+  /// Page ids may hold anything, such as `settings/profile`; file names may not.
+  String file(String name) => '$dir/${name.replaceAll('%', '%25').replaceAll('/', '%2F')}';
 
   /// Files a new picture. The old one becomes "before" on the first change of
   /// a round and stays there; the next commit that changes a picture opens a new round.
@@ -108,10 +111,14 @@ class ShotStore {
   }
 }
 
-/// Name of the commit the app is on; empty outside git.
+/// Name of the commit the app is on; empty without git.
 String commitOf(String root) {
-  final r = Process.runSync('git', ['rev-parse', 'HEAD'], workingDirectory: root);
-  return r.exitCode == 0 ? '${r.stdout}'.trim() : '';
+  try {
+    final r = Process.runSync('git', ['rev-parse', 'HEAD'], workingDirectory: root);
+    return r.exitCode == 0 ? '${r.stdout}'.trim() : '';
+  } on ProcessException {
+    return '';
+  }
 }
 
 /// When the app's code or assets last changed.

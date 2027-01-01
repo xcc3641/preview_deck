@@ -8,8 +8,11 @@ import 'package:preview_deck/src/cli.dart';
 const _root = String.fromEnvironment('PREVIEW_DECK_ROOT');
 
 Future<void> main(List<String> argv) => runZonedGuarded(() => _main(argv), (e, s) {
-  if (e is! FileSystemException) throw e;
-  exit(0);
+  if (e is! FileSystemException) Error.throwWithStackTrace(e, s);
+  // `pdeck see | head` closes our output early, and that is fine.
+  if (e.osError?.errorCode == 32) exit(0);
+  stderr.writeln(e);
+  exit(2);
 })!;
 
 Future<void> _main(List<String> argv) async {

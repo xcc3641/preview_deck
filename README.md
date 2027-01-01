@@ -171,6 +171,11 @@ Future<void> main() async {
 - Give `PreviewDeck.scrollBehavior` to your `MaterialApp` if you want to drag
   lists with the mouse. The wheel works without it.
 
+- `localStorage`, where `shared_preferences` lives, is emptied before every start.
+  IndexedDB is not; reset it in `prepare` if your app uses it.
+- You have an entry for the web already? Keep it, name it as `entry:`, and start
+  with `if (PreviewDeck.on) return deck.run();`.
+
 ## Configuration
 
 `preview_deck.yaml`, in the app:
@@ -196,7 +201,7 @@ that are not listed still work on the command line.
 | `chrome` | found by itself | path to a Chromium |
 | `flutter` | `flutter` | `fvm flutter`, for example |
 | `nice` | `0` | `19` compiles in the background |
-| `min_free_gb` | `0` | refuse to start with less free memory than this |
+| `min_free_gb` | `0` | refuse to start with less free memory than this (macOS only) |
 | `idle_minutes` | `30` | then the compiler stops; the pictures stay |
 | `quit_hours` | `24` | then everything stops |
 | `port` | `4410` | where to look for a free port |
@@ -204,15 +209,19 @@ that are not listed still work on the command line.
 
 ## Security
 
-- The page and the service listen on `127.0.0.1` only and refuse requests that
-  other web sites or other host names send.
+- Everything listens on `127.0.0.1` only. The page refuses requests that come from
+  other web sites or use another host name.
+- The app itself is served on the next port by Flutter's own development server,
+  which has no such checks, as with every `flutter run -d web-server`.
 - Commands need a secret that is stored in `~/.cache/preview_deck`, readable by
   your user only. The pictures of your app are there too. Other users of the same
-  computer can open the page while it runs.
+  computer can open the page and the app while they run.
 - `chrome`, `flutter` and `build_gate` in `~/.config/preview_deck.yaml` are
   programs that run as you. Copy them from others only if you understand them.
 - `pdeck up` compiles and runs the app in the current folder. Treat it like
   `flutter run`: do not use it in a repository you do not trust.
+- The Chrome it starts has a profile of its own and is controlled through a pipe,
+  not through an open port.
 - Nothing is sent anywhere. The tool makes no network requests of its own;
   Flutter and your app may.
 
@@ -228,7 +237,8 @@ flutter build web && pdeck check build/web     # also searches the finished buil
 ```
 
 It exits with 1 when it finds something, so it can run in CI. Were the preview to
-slip into a release all the same, it would do nothing there but start your app.
+slip into a release all the same, it would only start your app, with the fakes you
+gave it. The bridge is off in release builds.
 
 ## What it cannot tell you
 

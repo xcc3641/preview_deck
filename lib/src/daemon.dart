@@ -32,6 +32,9 @@ class Daemon {
   final MachineConfig machine;
   ProjectConfig project;
 
+  // Held so that it is not collected, which would give up the lock.
+  // ignore: unused_field
+  RandomAccessFile? _lock;
   late final HttpServer _server;
   late final FlutterApp _app;
   late final ShotStore _shots = ShotStore('$cache/shots');
@@ -71,8 +74,14 @@ class Daemon {
   void _note(String s) => _log.writeln('${DateTime.now().toIso8601String().substring(11, 19)} $s');
 
   Future<void> run() async {
+    if (!await _alone()) return _note('another service of this app is running');
     // A crash can leave our browser behind, and it would lock its profile.
-    await Process.run('pkill', ['-f', '--', '--user-data-dir=$cache/browser']);
+    try {
+      await Process.run('pkill', ['-f', '--', RegExp.escape('--user-data-dir=$cache/browser')]);
+    } on ProcessException {
+      _note('no pkill here');
+    }
+    _stopLeftover();
     _server = await _bind(project.port ?? machine.port);
     final appPort = await _freePort(_server.port + 1);
     _app = FlutterApp(project, machine, appPort, _changed, _note);
@@ -86,8 +95,45 @@ class Daemon {
       s.watch().listen((_) => _quit());
     }
     await for (final r in _server) {
-      unawaited(_serve(r).catchError((Object e) => _note('request failed: $e')));
+      unawaited(
+        _serve(r).catchError((Object e) async {
+          _note('request failed: $e');
+          try {
+            r.response.statusCode = 500;
+          } on StateError {
+            // The answer had begun.
+          }
+          await r.response.close();
+        }),
+      );
     }
+  }
+
+  File get _compiler => File('$cache/compiler.pid');
+
+  /// A crash can leave the compiler behind as well, and it holds a lot of memory.
+  void _stopLeftover() {
+    final old = _compiler.existsSync() ? int.tryParse(_compiler.readAsStringSync()) : null;
+    if (old == null) return;
+    final what = '${Process.runSync('ps', ['-p', '$old', '-o', 'command=']).stdout}';
+    // The number may belong to something else by now.
+    if (what.contains('web-server') && what.contains(project.entry)) Process.killPid(old);
+    _compiler.deleteSync();
+  }
+
+  /// Two commands at once may both start a service. The lock lasts as long as
+  /// the process; one that is just quitting gets a moment.
+  Future<bool> _alone() async {
+    final f = File('$cache/lock').openSync(mode: FileMode.append);
+    for (var i = 0; i < 50; i++) {
+      try {
+        _lock = f..lockSync();
+        return true;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    return false;
   }
 
   static Future<HttpServer> _bind(int from) async {
@@ -145,6 +191,7 @@ class Daemon {
 
   Future<void> _quit() async {
     _quitting = true;
+    await _launching?.then((_) {}, onError: (_) {});
     await _closeBrowser();
     await _app.stop();
     final f = File('$cache/daemon.json');
@@ -165,6 +212,12 @@ class Daemon {
       return res.close();
     }
     final path = r.uri.path;
+    // Pictures in another site's page come without an origin. Following a link here is fine.
+    final from = r.headers.value('sec-fetch-site'), linked = r.headers.value('sec-fetch-dest') == 'document';
+    if ((from == 'cross-site' || from == 'same-site') && !(path == '/' && linked)) {
+      res.statusCode = 403;
+      return res.close();
+    }
     if (r.method == 'GET' && path == '/') {
       res.headers.contentType = ContentType.html;
       await res.addStream(File(pageFile).openRead());
@@ -221,8 +274,8 @@ class Daemon {
   }
 
   Future<void> _picture(String name, HttpResponse res) async {
-    final f = File('${_shots.dir}/$name');
-    if (name.contains('/') || !name.endsWith('.webp') || !f.existsSync()) {
+    final f = File(_shots.file(name));
+    if (!name.endsWith('.webp') || !f.existsSync()) {
       res.statusCode = 404;
       return res.close();
     }
@@ -250,7 +303,10 @@ class Daemon {
     }
   }
 
-  void _changed() => _tell({'state': _app.state.name});
+  void _changed() {
+    if (_app.pid case final int pid) _compiler.writeAsStringSync('$pid');
+    _tell({'state': _app.state.name});
+  }
 
   Map<String, Object?> _state() {
     try {
@@ -644,14 +700,8 @@ class Daemon {
     _checkStates(a.set);
     final device = a.devices(project).first, turned = a.on.contains('rotate');
     if (turned && device.turnedSafe == null) throw DeckError('${device.id} is only shown upright.');
-    final c = Combo(
-      page,
-      device.screen(turned: turned),
-      a.values['lang']?.first ?? project.langs.first,
-      a.texts([1]).first,
-      a.set,
-    );
-    // A new page every time: nothing left over, and hot reload loses its
+    final c = Combo(page, device.screen(turned: turned), a.langs(project).first, a.texts([1]).first, a.set);
+    // A new page every time: no static variables left over, and hot reload loses its
     // connection when a page navigates in place.
     await _closeTab();
     final tab = _tab = await _load(_browserPage(c.params), c.screen.w, c.screen.h);
@@ -870,7 +920,8 @@ class Daemon {
     }
     final tall = rows.length == 1 && combos.length <= 8 ? 560 : 330;
     // Only what differs between the pictures: a long label would widen its column.
-    String label(Combo c) => [c.page, if (sizes) c.screen.id, if (langs) c.lang].join(' · ');
+    String label(Combo c) =>
+        const HtmlEscape().convert([c.page, if (sizes) c.screen.id, if (langs) c.lang].join(' · '));
     // All languages of one page make two even rows.
     final first = combos.first.screen, half = langs && combos.length > 4 && combos.length <= 8;
     final room = wide

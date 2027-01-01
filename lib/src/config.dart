@@ -66,8 +66,21 @@ class ProjectConfig {
 
   static ProjectConfig parse(String text, String root) {
     final y = _map(text, configName);
+    T? get<T>(String key, String like) => _get(y, key, like, configName);
     final on = <Device>[], extra = <Device>[];
-    for (final item in y['devices'] as List? ?? const ['iphone']) {
+    final args = [
+      for (final a in get<List<Object?>>('flutter_args', '[--dart-define=A=b]') ?? const []) '$a',
+    ];
+    // Flutter takes everything after it for the app, our own arguments too.
+    if (args.contains('--')) throw const DeckError('$configName: `--` is not allowed in flutter_args.');
+    final langs = [
+      for (final l in get<List<Object?>>('langs', '[en, de]') ?? const ['en']) '$l',
+    ];
+    final texts = [
+      for (final t in get<List<Object?>>('text', '[1, 1.5]') ?? const [1])
+        t is num ? t.toDouble() : throw DeckError('$configName: `text` wants numbers, such as [1, 1.5]'),
+    ];
+    for (final item in get<List<Object?>>('devices', '[iphone]') ?? const ['iphone']) {
       if (item is Map) {
         final d = _custom(item);
         extra.add(d);
@@ -80,19 +93,15 @@ class ProjectConfig {
     }
     return ProjectConfig(
       root: root,
-      name: y['name'] as String?,
-      entry: y['entry'] as String? ?? 'lib/main_preview.dart',
+      name: y['name']?.toString(),
+      entry: get<String>('entry', 'lib/main_preview.dart') ?? 'lib/main_preview.dart',
       devices: on.isEmpty ? null : on,
       extra: extra,
-      langs: [
-        for (final l in y['langs'] as List? ?? const ['en']) '$l',
-      ],
-      texts: [
-        for (final t in y['text'] as List? ?? const [1]) (t as num).toDouble(),
-      ],
-      bridge: y['bridge'] as String?,
-      port: y['port'] as int?,
-      flutterArgs: [for (final a in y['flutter_args'] as List? ?? const []) '$a'],
+      langs: langs.isEmpty ? const ['en'] : langs,
+      texts: texts.isEmpty ? const [1] : texts,
+      bridge: get<String>('bridge', 'lib/web_preview/preview_deck.dart'),
+      port: get<int>('port', '4420'),
+      flutterArgs: args,
       clock: '${y['clock'] ?? '2026-01-15T09:41:00'}',
     );
   }
@@ -153,7 +162,7 @@ class MachineConfig {
   /// Unused this long, everything stops.
   final int quitHours;
 
-  static String get path => '${Platform.environment['HOME']}/.config/preview_deck.yaml';
+  static String get path => '${_home()}/.config/preview_deck.yaml';
 
   static MachineConfig load() {
     final f = File(Platform.environment['PREVIEW_DECK_CONFIG'] ?? path);
@@ -162,15 +171,16 @@ class MachineConfig {
 
   static MachineConfig parse(String text) {
     final y = _map(text, path);
+    T? get<T>(String key, String like) => _get(y, key, like, path);
     return MachineConfig(
-      chrome: y['chrome'] as String?,
-      flutter: y['flutter'] as String? ?? 'flutter',
-      buildGate: y['build_gate'] as String?,
-      nice: y['nice'] as int? ?? 0,
-      minFreeGb: (y['min_free_gb'] as num? ?? 0).toDouble(),
-      port: y['port'] as int? ?? 4410,
-      idleMinutes: y['idle_minutes'] as int? ?? 30,
-      quitHours: y['quit_hours'] as int? ?? 24,
+      chrome: get<String>('chrome', '/path/to/chromium'),
+      flutter: get<String>('flutter', 'fvm flutter') ?? 'flutter',
+      buildGate: get<String>('build_gate', 'my-queue hold'),
+      nice: get<int>('nice', '19') ?? 0,
+      minFreeGb: (get<num>('min_free_gb', '3') ?? 0).toDouble(),
+      port: get<int>('port', '4410') ?? 4410,
+      idleMinutes: get<int>('idle_minutes', '30') ?? 30,
+      quitHours: get<int>('quit_hours', '24') ?? 24,
     );
   }
 }
@@ -187,12 +197,22 @@ Map<Object?, Object?> _map(String text, String where) {
   return y;
 }
 
+T? _get<T>(Map<Object?, Object?> y, String key, String like, String where) => switch (y[key]) {
+  null => null,
+  final T v => v,
+  _ => throw DeckError('$where: `$key` should look like this: `$key: $like`'),
+};
+
+String _home() => switch (Platform.environment['HOME']) {
+  null || '' => throw const DeckError('HOME is not set, so there is no place for pictures and settings.'),
+  final home => home,
+};
+
 /// Pictures, logs and the running service live here, outside the app.
 String cacheDir(String root) {
   var h = 0xcbf29ce484222325;
   for (final c in root.codeUnits) {
     h = (h ^ c) * 0x100000001b3;
   }
-  final home = Platform.environment['HOME'];
-  return '$home/.cache/preview_deck/${root.split('/').last}-${h.toUnsigned(32).toRadixString(16)}';
+  return '${_home()}/.cache/preview_deck/${root.split('/').last}-${h.toUnsigned(32).toRadixString(16)}';
 }

@@ -94,7 +94,7 @@ Future<_Service?> _running(String cache, String root, String? build) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
     final res = await (await client.getUrl(
       Uri.parse('http://127.0.0.1:$port/api/health'),
-    )).close().timeout(const Duration(seconds: 4));
+    )).close().timeout(const Duration(seconds: 15));
     final health = jsonDecode(await utf8.decodeStream(res)) as Map;
     client.close();
     if (health['root'] != root) return null;
@@ -102,6 +102,8 @@ Future<_Service?> _running(String cache, String root, String? build) async {
     await _send(service, const ['down'], quiet: true);
     await _gone(cache);
     return null;
+  } on TimeoutException {
+    throw const DeckError('The service is running but too busy to answer. Try again in a moment.');
   } on Exception {
     return null;
   }
@@ -116,8 +118,6 @@ Future<void> _gone(String cache) async {
 
 Future<_Service> _start(String cache, String root, String build) async {
   Directory(cache).createSync(recursive: true);
-  final info = File('$cache/daemon.json');
-  if (info.existsSync()) info.deleteSync();
   final script = Platform.script.toFilePath();
   await Process.start(Platform.resolvedExecutable, [
     if (script.endsWith('.dart') || script.endsWith('.snapshot')) ...[

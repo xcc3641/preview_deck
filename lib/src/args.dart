@@ -26,7 +26,7 @@ class Args {
   }
 
   static const flags = {'rotate', 'full', 'quiet'};
-  static const options = {'device', 'lang', 'text', 'set', 'page'};
+  static const options = {'device', 'lang', 'text', 'set'};
 
   final words = <String>[];
   final on = <String>{};
@@ -51,7 +51,12 @@ class Args {
   List<String> langs(ProjectConfig p) => switch (values['lang']) {
     null => [p.langs.first],
     final l when l.contains('all') => p.langs,
-    final l => l,
+    final l => [
+      for (final one in l)
+        p.langs.contains(one)
+            ? one
+            : throw DeckError('No language "$one" in $configName. Have: ${p.langs.join(', ')}'),
+    ],
   };
 
   /// Any known device may be named, switched on in the config or not.
