@@ -510,9 +510,10 @@ class Daemon {
     double by(String s) => double.tryParse(s) ?? (throw DeckError('"$s" is not a distance in px.'));
     if (scroll) {
       final c = _at!.screen, d = by(a.words.firstOrNull ?? '400');
-      final before = await _look(tab), step = c.h * .5;
-      for (var left = d.abs(); left > 0; left -= step) {
-        final dy = (left < step ? left : step) * (d > 0 ? -1 : 1);
+      final before = await _look(tab);
+      // Short strokes around the middle, clear of bars fixed to the top or bottom.
+      final strokes = (d.abs() / (c.h * .3)).ceil(), dy = strokes == 0 ? 0.0 : -d / strokes;
+      for (var i = 0; i < strokes; i++) {
         await tab.drag(c.w / 2, c.h / 2 - dy / 2, 0, dy);
       }
       await _ask(tab, 'pdeck.settle()');

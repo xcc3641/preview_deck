@@ -16,7 +16,7 @@ pdeck see                     list it again: [button] <field: value> {slider: va
 pdeck tap "<name>"            part of a name is enough; "<name>#2" for the second one
 pdeck type "<field>" "<text>"
 pdeck drag "<name>" <dx> [<dy>]
-pdeck scroll <dy>
+pdeck scroll <dy>             px; 400 goes down the page, -400 back up
 pdeck reload [--full]         show changed code, keep the page; --full starts over
 pdeck shot [file.png]         picture of the open page
 pdeck sheet [page ...] [--device all] [--lang zh,de] [--text 1,1.5]
